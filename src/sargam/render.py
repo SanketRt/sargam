@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+from . import meter
 from .timeline import INF, YEAR, as_date
 
 STYLES = {
@@ -268,6 +269,7 @@ def api_paragraph(tl, event_ids: list[str], sources: dict[str, str],
         system=RENDER_SYSTEM,
         messages=[{"role": "user", "content": user}],
     )
+    meter.record("render", r)
     if r.stop_reason == "refusal":
         raise RuntimeError("model declined to render this paragraph")
     return "".join(b.text for b in r.content if b.type == "text").strip()

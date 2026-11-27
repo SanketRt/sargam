@@ -175,9 +175,57 @@ def test_key_reaches_the_model_and_never_lands_on_disk() -> None:
     print("ok  the key reaches the model, and never the disk or the cache key")
 
 
+class _Usage:
+    input_tokens, output_tokens = 100, 10
+    cache_read_input_tokens = cache_creation_input_tokens = 0
+
+
+def test_every_model_call_is_metered_under_its_stage() -> None:
+    """Pricing rests on this count, so a call that escapes the meter makes a
+    memoir look cheaper than it is. Calls outside a block record nothing."""
+    from sargam import meter
+    real_client, real_backend = extract._client, extract.backend
+    replies = {extract.EXTRACT_SYSTEM: '{"events": [], "constraints": [], "unresolved": []}',
+               extract.GROUND_SYSTEM: '{"sentences": []}'}
+
+    class _Fake:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                r = _Reply()
+                b = _Block()
+                b.text = replies.get(kw["system"], _Block.text)
+                r.content, r.usage, r.model = [b], _Usage(), kw["model"]
+                return r
+
+    extract._client = lambda api_key=None: _Fake()
+    extract.backend = lambda api_key=None: "api"
+    try:
+        with tmproot() as root:
+            st = W.for_user("dave", root).open()
+            f = st.add_fragment("I married Meera in April 1986.")
+            ev = st.add_event("my wedding", entities=["Meera"], from_fragment=f)
+            st.assert_constraint(ev.s, 0, days("1986-04-01"), days("1986-04-30"),
+                                 PROV_ABSOLUTE, f)
+            extract.extract("unmetered", {})
+            with meter.metering() as calls:
+                extract.extract("I married Meera in April 1986.", {})
+                R.compile_book(st, do_ground=True)
+            st.close()
+        stages = [c["stage"] for c in calls]
+        assert stages == ["extract", "render", "ground"], stages
+        t = meter.totals(calls)
+        assert t["all"] == {"calls": 3, "input": 300, "output": 30,
+                            "cache_read": 0, "cache_write": 0}, t["all"]
+    finally:
+        extract._client, extract.backend = real_client, real_backend
+    print("ok  every model call is metered under its stage, and only inside a block")
+
+
 if __name__ == "__main__":
     test_user_ids_are_checked()
     test_workspaces_are_isolated()
     test_backend_follows_the_caller_not_the_server()
     test_key_reaches_the_model_and_never_lands_on_disk()
+    test_every_model_call_is_metered_under_its_stage()
     print("\nall workspace properties hold")

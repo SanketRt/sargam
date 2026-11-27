@@ -23,6 +23,7 @@ import json
 import os
 import re
 
+from . import meter
 from .timeline import PROV_ABSOLUTE, PROV_STATED, YEAR
 
 MODEL = os.environ.get("SARGAM_MODEL", "claude-opus-5")
@@ -167,7 +168,7 @@ def _client(api_key: str | None = None):
     return anthropic.Anthropic()
 
 
-def json_call(system: str, user: str, schema: dict,
+def json_call(system: str, user: str, schema: dict, stage: str,
               max_tokens: int = 16000, api_key: str | None = None) -> dict:
     """One structured call. `output_config.format` guarantees the response
     parses, so there is no fence-stripping and no retry-on-bad-JSON path.
@@ -183,6 +184,7 @@ def json_call(system: str, user: str, schema: dict,
         messages=[{"role": "user", "content": user}],
         output_config={"format": {"type": "json_schema", "schema": schema}},
     )
+    meter.record(stage, r)
     if r.stop_reason == "refusal":
         raise RuntimeError(
             f"model declined: {getattr(r.stop_details, 'category', None)}")
@@ -202,7 +204,7 @@ def extract(fragment_body: str, known_events: dict[str, str],
     return json_call(
         EXTRACT_SYSTEM,
         f"Existing events:\n{catalogue or '(none)'}\n\nText:\n{fragment_body}",
-        EXTRACT_SCHEMA, api_key=api_key,
+        EXTRACT_SCHEMA, "extract", api_key=api_key,
     )
 
 
@@ -452,7 +454,7 @@ def ground(paragraph: str, sources: dict[str, str],
         return offline_ground(paragraph, sources)
     src = "\n\n".join(f"[{k}] {v}" for k, v in sources.items())
     return json_call(GROUND_SYSTEM, f"Sources:\n{src}\n\nProse:\n{paragraph}",
-                     GROUND_SCHEMA, max_tokens=4000, api_key=api_key)
+                     GROUND_SCHEMA, "ground", max_tokens=4000, api_key=api_key)
 
 
 def sentences_of(paragraph: str) -> list[str]:

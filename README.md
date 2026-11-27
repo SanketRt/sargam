@@ -41,6 +41,7 @@ src/sargam/
   accounts.py   identity, kept apart from anyone's material
   vault.py      sealing a user's own API credential at rest
   account_ops.py export, deletion, rate limits
+  meter.py      token accounting per stage, for pricing
   extract.py    text -> candidate events and constraints; api + offline
   entities.py   alias resolution, merges, referring expressions as questions
   render.py     chapter segmentation, paragraph compilation, the render cache
@@ -54,6 +55,7 @@ src/sargam/
   schema.sql    the store, including the paragraph build graph
 bin/sargam      entry point, no install needed
 tests/          plain scripts: timeline, pipeline, workspace, vault, server
+bench/          cost of a whole memoir: cost.py over corpus/*.json
 examples/demo.py
 ```
 
@@ -236,6 +238,26 @@ is built to prevent.
 44. An export carries the fragments, in plain text.
 45. Deleting an account removes the row and every file.
 46. Compiles are rate limited without starving reads.
+47. Every model call is metered under its stage, and only inside a block.
+
+## What a memoir costs
+
+`bench/cost.py` runs a corpus through the same path `sargam add` and
+`sargam compile` take and meters every model call by stage -- extract, render,
+ground -- then prices the totals. It compiles twice; the second must make no
+calls, or the render cache is broken and every recompile is billed in full.
+
+```
+.venv/bin/python bench/cost.py --offline                  # plumbing, no calls
+.venv/bin/python bench/cost.py --model claude-sonnet-5-5  # real money
+```
+
+`bench/corpus/lata.json` is a fictional memoir told out of order, with the
+chronology it implies alongside, so the same corpus can score quality later.
+Results land in `bench/results/`, one file per corpus, model and day.
+
+Extraction sends the catalogue of every known event with each fragment, so its
+input grows with the memoir. That is the term to watch as memoirs get long.
 
 ## Hosting
 

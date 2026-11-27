@@ -23,6 +23,7 @@ src/sargam/
   accounts.py   identity, deliberately a different database from any memoir
   vault.py      sealing a user's own API credential at rest
   account_ops.py export, deletion, rate limits
+  meter.py      token accounting per stage, for pricing
   extract.py    text -> candidate events and constraints; api + offline backends
   entities.py   alias resolution, merges, referring expressions as questions
   render.py     chapter segmentation, paragraph compilation, the render cache
@@ -36,6 +37,7 @@ src/sargam/
   schema.sql    the store, including the paragraph build graph
 bin/sargam      entry point (no install needed)
 tests/          plain scripts, no framework
+bench/          cost of a whole memoir: cost.py over corpus/*.json
 examples/demo.py
 Dockerfile      git is installed on purpose -- publish.py shells out to it
 deploy/entrypoint.sh   chowns the volume, drops to a non-root user, one worker
