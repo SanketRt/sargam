@@ -514,6 +514,23 @@ def test_progress_counts_everything_once() -> None:
     print("ok  progress counts every event, sentence and decade exactly once")
 
 
+def test_first_visit_is_told_apart_from_an_empty_book() -> None:
+    # The page shows its welcome on `fragments == 0` and its "compile" step on
+    # events without paragraphs; both rest on these counts being exact.
+    from sargam import api
+    with tmp() as t:
+        ctx = api.Ctx(t.st, t.dir / "manuscript")
+        g = api.snapshot(ctx)["progress"]
+        assert g["fragments"] == 0 and g["events"] == 0 and g["decades"] == [], g
+        api.capture(ctx, {"text": "Nothing here has a date or a name."})
+        g = api.snapshot(ctx)["progress"]
+        assert g["fragments"] == 1, "a stored memory must end the first visit, events or not"
+        _land(t.st, "I was born in 1962.")
+        snap = api.snapshot(ctx)
+        assert snap["events"] and not snap["paragraphs"]
+    print("ok  a first visit is exactly a workspace with no memories in it")
+
+
 if __name__ == "__main__":
     test_reload_is_the_same_network()
     test_old_database_migrates()
@@ -532,4 +549,5 @@ if __name__ == "__main__":
     test_offline_prose_states_a_date_once_and_keeps_names()
     test_usage_is_kept_per_stage_and_survives_failure()
     test_progress_counts_everything_once()
+    test_first_visit_is_told_apart_from_an_empty_book()
     print("\nall pipeline properties hold")

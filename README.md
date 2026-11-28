@@ -350,6 +350,13 @@ contract, and there is a test that says so.
 
 ## What the page shows
 
+**First visit:** a workspace with no memories in it shows what sargam does in
+three steps, starter prompts under the capture box, and an example chapter
+where the manuscript will be. Once memories are in but nothing is compiled,
+the manuscript offers to compile instead. Prompts stay after the first visit
+as *Need a prompt?*, led by any empty decade inside the span of the life so
+far.
+
 **Your memoir so far:** how much of what someone said has a place in time,
 how much of the prose is backed by their own words (and how much was inferred
 or removed), how many questions are answered, and events by decade. Empty

@@ -486,6 +486,7 @@ textarea#capture:disabled{opacity:.6}
  margin-bottom:.6rem;font-size:.72rem;letter-spacing:.08em;
  text-transform:uppercase;color:var(--muted);font-weight:600}
 
+.seg[hidden]{display:none}
 .seg{display:inline-flex;border:1px solid var(--border-strong);
  border-radius:var(--radius-sm);overflow:hidden;margin-left:auto}
 .seg button{font:inherit;font-size:.76rem;padding:.28rem .7rem;border:0;
@@ -500,6 +501,27 @@ textarea#capture:disabled{opacity:.6}
 .reading p{color:var(--text-soft);line-height:1.85;margin-bottom:1rem;
  font-size:1.02rem;max-width:40rem}
 .reading p:last-child{margin-bottom:0}
+.welcome{margin-bottom:1.25rem}
+.welcome h2{font-size:1.2rem;font-weight:600;letter-spacing:-.01em;margin-bottom:.5rem}
+.welcome>p{color:var(--text-soft);font-size:.92rem;line-height:1.7;max-width:38rem}
+.steps{list-style:none;padding:0;margin:1rem 0 0;display:grid;gap:.7rem;
+ grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));counter-reset:step}
+.steps li{counter-increment:step;font-size:.82rem;color:var(--muted);line-height:1.55;
+ padding:.75rem .85rem;border:1px solid var(--border);border-radius:var(--radius-sm);
+ background:var(--bg-soft)}
+.steps li::before{content:counter(step);display:block;font-weight:600;font-size:.72rem;
+ color:var(--faint);margin-bottom:.2rem}
+.steps b{display:block;color:var(--text);font-weight:600;margin-bottom:.1rem}
+.prompts{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.75rem;align-items:center}
+.prompts>span{font-size:.74rem;color:var(--faint);margin-right:.15rem}
+.chip{font:inherit;font-size:.76rem;padding:.25rem .65rem;cursor:pointer;
+ border:1px solid var(--border-strong);border-radius:var(--radius-pill);
+ background:var(--bg);color:var(--text-soft);transition:border-color var(--t)}
+.chip:hover{border-color:var(--text-soft);color:var(--text)}
+.example{position:relative;opacity:.55}
+.example-label{margin-bottom:.9rem}
+.next-step{text-align:center;padding:1.6rem 1rem}
+.next-step p{color:var(--muted);font-size:.88rem;margin-bottom:1rem;line-height:1.6}
 .signin{text-align:center;padding:3rem 1rem;max-width:26rem;margin:0 auto}
 .signin h3{font-size:1.15rem;font-weight:600;margin-bottom:.6rem;letter-spacing:-.01em}
 .signin p{color:var(--muted);font-size:.9rem;margin-bottom:1.4rem;line-height:1.7}
@@ -556,6 +578,7 @@ textarea#capture:disabled{opacity:.6}
   </div>
   <div style="min-width:0">
     <div id="notice"></div>
+    <div id="welcome"></div>
     <section class="card" style="margin-bottom:1.25rem">
       <div class="section-head"><svg class="icon"><use href="#i-pen"/></svg>
         <h2>Add a memory</h2></div>
@@ -565,6 +588,7 @@ textarea#capture:disabled{opacity:.6}
         second. Nothing you type is lost if the rest fails.</span>
         <button class="btn btn-sm btn-solid" onclick="capture()">Add</button>
       </div>
+      <div class="prompts" id="prompts"></div>
     </section>
     <div id="keybar"></div>
     <div id="question"></div>
@@ -647,6 +671,8 @@ function signedOut(msg){
  document.getElementById('who').innerHTML='';
  document.getElementById('question').innerHTML='';
  document.getElementById('keybar').innerHTML='';
+ document.getElementById('welcome').innerHTML='';
+ document.getElementById('prompts').innerHTML='';
  document.getElementById('timeline').innerHTML='<p class="empty">\\u2014</p>';
  document.getElementById('paras').innerHTML=
   `<div class="signin"><h3>Your memoir, in order</h3>
@@ -686,6 +712,7 @@ function draw(){
   +(c.unsupported?` &middot; <b style="color:var(--bad)">${c.unsupported}</b> unsupported`:'');
  document.getElementById('who').innerHTML=(ME&&ME.signed_in&&!ME.single_user)
   ?`${esc(ME.email||ME.name||'')} &nbsp;<a href="${BASE}/auth/logout">Sign out</a>`:'';
+ drawWelcome(); drawPrompts();
  drawProgress(); drawTimeline(); drawUsage(); drawQuestion(); drawManuscript();
  document.getElementById('keybar').innerHTML=keyBar();
  document.getElementById('account').innerHTML=accountBar();
@@ -729,7 +756,7 @@ function drawProgress(){
 
 function drawTimeline(){
  const el=document.getElementById('timeline');
- if(!S.events.length){el.innerHTML='<p class="empty">Nothing yet. Add a memory to start.</p>';return;}
+ if(!S.events.length){el.innerHTML='<p class="empty">Events appear here, in order, as you add memories.</p>';return;}
  const row=e=>`<div class="ev ${e.loose?'loose':''}"><span class="yr">${esc(e.year)}</span>
    <span class="ev-sum">${esc(e.summary)}</span></div>`;
  const placed=S.events.filter(e=>!e.loose), loose=S.events.filter(e=>e.loose);
@@ -766,6 +793,56 @@ function drawUsage(){
  document.getElementById('usage').innerHTML=h;
 }
 
+const STARTERS=[
+ ['Where you were born','I was born in '],
+ ['Your earliest memory','The earliest thing I remember is '],
+ ['The house you grew up in','The house I grew up in '],
+ ['A teacher you remember','There was a teacher who '],
+ ['Leaving home','When I first left home, '],
+ ['A first job','My first job was '],
+ ['Someone you met','I met someone who changed things: '],
+ ['A year that changed things','The year everything changed was '],
+];
+let PROMPTS=[];
+function drawWelcome(){
+ const el=document.getElementById('welcome');
+ if(S.progress.fragments){el.innerHTML='';return;}
+ el.innerHTML=`<section class="card welcome"><h2>Tell it in any order</h2>
+  <p>Write down whatever you remember, as it comes back to you. sargam works out
+  when each thing happened, asks you when it cannot tell, and keeps your memories
+  as a book in the order they happened.</p>
+  <ol class="steps">
+   <li><b>Add memories</b>A sentence or a page. Dates help but are not needed: &ldquo;the summer before college&rdquo; works.</li>
+   <li><b>Answer a few questions</b>When something cannot be placed, or a name is unclear, you get a quick choice.</li>
+   <li><b>Read your book</b>Chapters in order, and every sentence traces back to your own words.</li>
+  </ol></section>`;
+}
+function drawPrompts(){
+ const g=S.progress, out=[];
+ // Empty decades inside the span come first: they are the gaps in the story.
+ for(const d of g.decades.filter(d=>!d.events).slice(0,2))
+  out.push([`The ${d.decade}s`,`In the ${d.decade}s, `]);
+ const k=g.fragments%STARTERS.length;
+ PROMPTS=out.concat(STARTERS.slice(k),STARTERS.slice(0,k)).slice(0,4);
+ document.getElementById('prompts').innerHTML=`<span>${g.fragments?'Need a prompt?':'Start with'}</span>`
+  +PROMPTS.map((p,i)=>`<button class="chip" onclick="startWith(${i})">${esc(p[0])}</button>`).join('');
+}
+function startWith(i){
+ const el=document.getElementById('capture'), t=PROMPTS[i][1], cur=el.value.trim();
+ el.value=cur?cur+String.fromCharCode(10,10)+t:t;
+ el.focus(); el.setSelectionRange(el.value.length,el.value.length);
+}
+const EXAMPLE=[['1962 to 1970','I was born in Nagpur in 1962, the youngest of three. The house on Dhantoli Road had a neem tree we were forbidden to climb, and all of us climbed it.'],
+ ['1979 to 1984','I left for Pune in the summer of 1979 with one trunk and a letter of admission. I did not come home again until the monsoon.']];
+function emptyManuscript(){
+ if(S.events.length) return `<div class="next-step"><p>Your memories are in. Put them
+   together into chapters to see the first draft of the book.</p>
+   <button class="btn btn-sm btn-solid" onclick="compile()">Compile the book</button></div>`;
+ return `<div class="example"><div class="example-label"><span class="tag">Example</span></div>
+   <div class="reading">`+EXAMPLE.map(([t,p],i)=>`<section class="chapter">
+   <h3>Chapter ${i+1} <small>${t}</small></h3><p>${p}</p></section>`).join('')+`</div></div>`;
+}
+
 function drawQuestion(){
  const q=S.question,qd=document.getElementById('question');
  if(!q){qd.innerHTML='';return;}
@@ -797,7 +874,8 @@ function drawManuscript(){
  document.getElementById('view-read').setAttribute('aria-pressed',VIEW==='read');
  document.getElementById('view-review').setAttribute('aria-pressed',VIEW==='review');
  const el=document.getElementById('paras');
- if(!S.paragraphs.length){el.innerHTML='<p class="empty">Nothing compiled yet. Press Recompile.</p>';return;}
+ document.querySelector('.seg').hidden=!S.paragraphs.length;
+ if(!S.paragraphs.length){el.innerHTML=emptyManuscript();return;}
  const chs=chaptersOf(S.paragraphs);
  const head=(ch,i)=>`<h3>Chapter ${i+1} <small>${esc(ch.title)}</small></h3>`;
  if(VIEW==='read'){
