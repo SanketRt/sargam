@@ -42,46 +42,19 @@ def main() -> int:
     else:
         os.environ.setdefault("SARGAM_BACKEND", "api")
 
-    from sargam import entities as E, extract, meter, render as R
+    from sargam import extract, meter, render as R
     from sargam import workspace as W
+    from build import build, corpus
 
     if a.model:
         extract.MODEL = a.model
     model = "offline" if a.offline else extract.MODEL
-    corpus = json.loads((ROOT / "bench" / "corpus" / f"{a.corpus}.json").read_text())
-    frags = corpus["fragments"]
-
-    stats = {"events": 0, "landed": 0, "rejected": 0, "unresolved": 0,
-             "needs_placement": 0, "extract_failed": 0}
-    per_fragment: list[dict] = []
+    frags = corpus(a.corpus)["fragments"]
     t0 = time.monotonic()
 
     with tempfile.TemporaryDirectory() as tmp, meter.metering() as calls:
         st = W.for_user("bench", pathlib.Path(tmp)).create().open()
-        for i, body in enumerate(frags):
-            fid = st.add_fragment(body)
-            known = {e.id: e.summary for e in st.tl.events.values()}
-            before = len(calls)
-            try:
-                out = extract.extract(body, known)
-            except Exception as exc:
-                stats["extract_failed"] += 1
-                print(f"  extraction failed on fragment {i}: {exc}")
-                continue
-            rep = extract.apply(st, out, fid)
-            E.sweep(st)
-            E.harvest_referring(st)
-            st.mark_dirty(set(rep["events"]))
-            for k in ("events", "rejected", "unresolved", "needs_placement"):
-                stats[k] += len(rep[k])
-            stats["landed"] += rep["landed"]
-            c = calls[before:]
-            per_fragment.append({"known": len(known),
-                                 "input": sum(x["input"] for x in c),
-                                 "output": sum(x["output"] for x in c)})
-            print(f"  {i + 1:>2}/{len(frags)}  {len(rep['events'])} event(s)  "
-                  f"known {len(known):>3}", flush=True)
-
+        stats, per_fragment, _ = build(st, frags, calls)
         t_extract = time.monotonic() - t0
         book = R.compile_book(st, do_ground=not a.no_ground)
         first_compile = len(calls)

@@ -604,6 +604,26 @@ def test_not_sure_and_skip_move_on_and_are_remembered() -> None:
     print("ok  not sure tries another anchor, and a skip holds across reloads until undone")
 
 
+def test_the_lata_memoir_is_never_dated_or_ordered_wrongly() -> None:
+    # The whole offline path against a known chronology, including a person
+    # answering every placement question from the true years. Coverage is
+    # allowed to be poor offline; being wrong is not.
+    _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1] / "bench"))
+    import quality
+    r = quality.run("lata", verbose=False)
+    for k in ("extracted", "answered"):
+        s = r[k]
+        assert s["found"] == s["of"], (k, r["missing"])
+        assert not s["wrong"], f"{k}: window excludes the true year for {s['wrong']}"
+        assert not s["wrong_pairs"], f"{k}: wrong order {s['wrong_pairs']}"
+        assert s["decade"] == s["placed"], f"{k}: a placed event is in the wrong decade"
+    assert r["questions"]["conflicts"] == 0, r["questions"]
+    assert not r["questions"]["exhausted"], "the question loop did not terminate"
+    assert r["answered"]["order_right"] > r["extracted"]["order_right"], \
+        "answering questions did not order anything"
+    print("ok  the lata memoir is never dated or ordered wrongly, before or after answers")
+
+
 if __name__ == "__main__":
     test_reload_is_the_same_network()
     test_old_database_migrates()
@@ -625,4 +645,5 @@ if __name__ == "__main__":
     test_first_visit_is_told_apart_from_an_empty_book()
     test_a_typed_answer_lands_only_what_it_says()
     test_not_sure_and_skip_move_on_and_are_remembered()
+    test_the_lata_memoir_is_never_dated_or_ordered_wrongly()
     print("\nall pipeline properties hold")

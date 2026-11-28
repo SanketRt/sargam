@@ -1,51 +1,239 @@
 {
-  "name": "lata",
-  "about": "A fictional memoir, told out of order the way people actually talk: some absolute dates, many relative ones, referring expressions, a few things with no date at all. `truth` is the chronology the fragments imply, for scoring extraction and ordering.",
-  "fragments": [
-    "I got married in April 1986. Meera wore her mother's sari, the green one with the gold border, and it rained the whole afternoon so half the guests stood under the neighbour's awning.",
-    "We moved to Pune about two years before the wedding. My father had taken a transfer with the railways and I followed him because I had nothing keeping me in Nagpur by then.",
-    "The mill job was my first real job. I was seventeen or eighteen, working the night shift at the cotton mill outside Nagpur, and I gave every rupee to my mother except what I spent on cinema tickets.",
-    "I was born in 1962 in Nagpur, in the old house near Sitabuldi. My grandmother used to say I came early, during the Diwali week, and that I have been impatient ever since.",
-    "I met Meera a few months after we moved to Pune. She worked at the library on Jangli Maharaj Road and I kept borrowing books I never read just so I could return them.",
-    "The flood was the year after we married. The water came up to the second step of our building and we spent three nights on the terrace with the Kulkarnis from downstairs.",
-    "Our son Arjun was born in 1989, in the hospital on Prabhat Road. I remember the nurse laughing at me because I had brought a flask of tea and forgotten the bag with his clothes.",
-    "My father died when Arjun was four. He had a heart attack at the railway colony and by the time my brother reached him from Nagpur it was over.",
-    "My brother Vinod and I did not speak for almost three years after the argument about the shop. I don't remember the exact year but it was while we were both still in Nagpur.",
-    "In 1995 I left the railways office and started the printing press with Suresh. We rented a garage in Kasba Peth and the first machine was a second-hand Heidelberg that broke down every Thursday, I swear only on Thursdays.",
-    "Our daughter Priya was born three years after Arjun. Meera insisted on going back to her mother's house in Satara for the delivery.",
-    "When I was about twelve my mother took me to Bombay for the first time to see her sister. I had never seen the sea and I refused to come out of the water until it was dark.",
-    "The press nearly went under in 2001. A big client stopped paying and Suresh wanted to sell. We sold Meera's gold instead, which I am still not proud of, and it held.",
-    "Arjun left for engineering college in Bangalore in 2007. Meera cried at the station and then pretended she had something in her eye the whole way home.",
-    "My mother came to live with us in Pune a year or so after my father passed. She took over the kitchen within a week and Meera let her, which surprised everyone.",
-    "Before the mill I had wanted to study further. I passed my matriculation with good marks but there was no money and that was that.",
-    "My mother died in the winter of 2004. She was in her own bed, with Priya reading to her, and she went to sleep and did not wake.",
-    "Priya got married in 2016 to a boy from Nashik she met at work. I gave a speech at the reception that I had practised for a month and forgot completely the moment I stood up.",
-    "Suresh retired a couple of years before I did. He moved to Goa and kept sending me photographs of fish he claimed to have caught.",
-    "I handed the press over to Arjun in 2020, just before everything shut down. He has kept it alive, which is more than I can say for the Heidelberg.",
-    "My first grandchild, Ira, was born two years after Priya's wedding. The first time I held her I thought of my grandmother saying I came early and was impatient, because Ira also came early.",
-    "There was a teacher at school, Mr Deshpande, who lent me his own books. He is the reason I kept reading even after I stopped studying."
-  ],
-  "truth": [
-    {"id": "born", "year": 1962.8, "about": "born in Nagpur"},
-    {"id": "bombay", "year": 1974.5, "about": "first trip to Bombay, saw the sea"},
-    {"id": "matric", "year": 1978.4, "about": "passed matriculation"},
-    {"id": "mill", "year": 1979.5, "about": "first job at the mill"},
-    {"id": "shop", "year": 1981.0, "about": "argument with Vinod about the shop"},
-    {"id": "pune", "year": 1984.2, "about": "moved to Pune"},
-    {"id": "meera", "year": 1984.6, "about": "met Meera"},
-    {"id": "wedding", "year": 1986.3, "about": "married Meera"},
-    {"id": "flood", "year": 1987.5, "about": "the flood"},
-    {"id": "arjun", "year": 1989.5, "about": "Arjun born"},
-    {"id": "priya", "year": 1992.5, "about": "Priya born"},
-    {"id": "father", "year": 1993.5, "about": "father died"},
-    {"id": "mother_moves", "year": 1994.5, "about": "mother moved in"},
-    {"id": "press", "year": 1995.5, "about": "started the press with Suresh"},
-    {"id": "crisis", "year": 2001.5, "about": "press nearly went under"},
-    {"id": "mother_dies", "year": 2004.9, "about": "mother died"},
-    {"id": "college", "year": 2007.5, "about": "Arjun to college in Bangalore"},
-    {"id": "priya_wed", "year": 2016.5, "about": "Priya married"},
-    {"id": "suresh", "year": 2018.0, "about": "Suresh retired"},
-    {"id": "ira", "year": 2018.5, "about": "Ira born"},
-    {"id": "handover", "year": 2020.1, "about": "handed the press to Arjun"}
-  ]
+ "name": "lata",
+ "about": "A fictional memoir, told out of order the way people actually talk: some absolute dates, many relative ones, referring expressions, a few things with no date at all. `truth` is the chronology the fragments imply, for scoring extraction and ordering. Each truth event names the fragment that describes it and words its summary will contain; the first event created from that fragment whose summary has one of them, in the order given, is taken to be it.",
+ "fragments": [
+  "I got married in April 1986. Meera wore her mother's sari, the green one with the gold border, and it rained the whole afternoon so half the guests stood under the neighbour's awning.",
+  "We moved to Pune about two years before the wedding. My father had taken a transfer with the railways and I followed him because I had nothing keeping me in Nagpur by then.",
+  "The mill job was my first real job. I was seventeen or eighteen, working the night shift at the cotton mill outside Nagpur, and I gave every rupee to my mother except what I spent on cinema tickets.",
+  "I was born in 1962 in Nagpur, in the old house near Sitabuldi. My grandmother used to say I came early, during the Diwali week, and that I have been impatient ever since.",
+  "I met Meera a few months after we moved to Pune. She worked at the library on Jangli Maharaj Road and I kept borrowing books I never read just so I could return them.",
+  "The flood was the year after we married. The water came up to the second step of our building and we spent three nights on the terrace with the Kulkarnis from downstairs.",
+  "Our son Arjun was born in 1989, in the hospital on Prabhat Road. I remember the nurse laughing at me because I had brought a flask of tea and forgotten the bag with his clothes.",
+  "My father died when Arjun was four. He had a heart attack at the railway colony and by the time my brother reached him from Nagpur it was over.",
+  "My brother Vinod and I did not speak for almost three years after the argument about the shop. I don't remember the exact year but it was while we were both still in Nagpur.",
+  "In 1995 I left the railways office and started the printing press with Suresh. We rented a garage in Kasba Peth and the first machine was a second-hand Heidelberg that broke down every Thursday, I swear only on Thursdays.",
+  "Our daughter Priya was born three years after Arjun. Meera insisted on going back to her mother's house in Satara for the delivery.",
+  "When I was about twelve my mother took me to Bombay for the first time to see her sister. I had never seen the sea and I refused to come out of the water until it was dark.",
+  "The press nearly went under in 2001. A big client stopped paying and Suresh wanted to sell. We sold Meera's gold instead, which I am still not proud of, and it held.",
+  "Arjun left for engineering college in Bangalore in 2007. Meera cried at the station and then pretended she had something in her eye the whole way home.",
+  "My mother came to live with us in Pune a year or so after my father passed. She took over the kitchen within a week and Meera let her, which surprised everyone.",
+  "Before the mill I had wanted to study further. I passed my matriculation with good marks but there was no money and that was that.",
+  "My mother died in the winter of 2004. She was in her own bed, with Priya reading to her, and she went to sleep and did not wake.",
+  "Priya got married in 2016 to a boy from Nashik she met at work. I gave a speech at the reception that I had practised for a month and forgot completely the moment I stood up.",
+  "Suresh retired a couple of years before I did. He moved to Goa and kept sending me photographs of fish he claimed to have caught.",
+  "I handed the press over to Arjun in 2020, just before everything shut down. He has kept it alive, which is more than I can say for the Heidelberg.",
+  "My first grandchild, Ira, was born two years after Priya's wedding. The first time I held her I thought of my grandmother saying I came early and was impatient, because Ira also came early.",
+  "There was a teacher at school, Mr Deshpande, who lent me his own books. He is the reason I kept reading even after I stopped studying."
+ ],
+ "truth": [
+  {
+   "id": "born",
+   "year": 1962.8,
+   "about": "born in Nagpur",
+   "fragment": 3,
+   "keys": [
+    "born"
+   ]
+  },
+  {
+   "id": "bombay",
+   "year": 1974.5,
+   "about": "first trip to Bombay, saw the sea",
+   "fragment": 11,
+   "keys": [
+    "bombay",
+    "twelve",
+    "sea"
+   ]
+  },
+  {
+   "id": "matric",
+   "year": 1978.4,
+   "about": "passed matriculation",
+   "fragment": 15,
+   "keys": [
+    "matriculation",
+    "matric"
+   ]
+  },
+  {
+   "id": "mill",
+   "year": 1979.5,
+   "about": "first job at the mill",
+   "fragment": 2,
+   "keys": [
+    "mill"
+   ]
+  },
+  {
+   "id": "shop",
+   "year": 1981.0,
+   "about": "argument with Vinod about the shop",
+   "fragment": 8,
+   "keys": [
+    "vinod",
+    "shop",
+    "argument",
+    "speak"
+   ]
+  },
+  {
+   "id": "pune",
+   "year": 1984.2,
+   "about": "moved to Pune",
+   "fragment": 1,
+   "keys": [
+    "pune",
+    "moved"
+   ]
+  },
+  {
+   "id": "meera",
+   "year": 1984.6,
+   "about": "met Meera",
+   "fragment": 4,
+   "keys": [
+    "met meera",
+    "meera"
+   ]
+  },
+  {
+   "id": "wedding",
+   "year": 1986.3,
+   "about": "married Meera",
+   "fragment": 0,
+   "keys": [
+    "married",
+    "wedding"
+   ]
+  },
+  {
+   "id": "flood",
+   "year": 1987.5,
+   "about": "the flood",
+   "fragment": 5,
+   "keys": [
+    "flood"
+   ]
+  },
+  {
+   "id": "arjun",
+   "year": 1989.5,
+   "about": "Arjun born",
+   "fragment": 6,
+   "keys": [
+    "arjun"
+   ]
+  },
+  {
+   "id": "priya",
+   "year": 1992.5,
+   "about": "Priya born",
+   "fragment": 10,
+   "keys": [
+    "priya"
+   ]
+  },
+  {
+   "id": "father",
+   "year": 1993.5,
+   "about": "father died",
+   "fragment": 7,
+   "keys": [
+    "father died",
+    "father"
+   ]
+  },
+  {
+   "id": "mother_moves",
+   "year": 1994.5,
+   "about": "mother moved in",
+   "fragment": 14,
+   "keys": [
+    "mother came",
+    "live with us",
+    "mother"
+   ]
+  },
+  {
+   "id": "press",
+   "year": 1995.5,
+   "about": "started the press with Suresh",
+   "fragment": 9,
+   "keys": [
+    "press",
+    "railways"
+   ]
+  },
+  {
+   "id": "crisis",
+   "year": 2001.5,
+   "about": "press nearly went under",
+   "fragment": 12,
+   "keys": [
+    "went under",
+    "press"
+   ]
+  },
+  {
+   "id": "mother_dies",
+   "year": 2004.9,
+   "about": "mother died",
+   "fragment": 16,
+   "keys": [
+    "mother died",
+    "died"
+   ]
+  },
+  {
+   "id": "college",
+   "year": 2007.5,
+   "about": "Arjun to college in Bangalore",
+   "fragment": 13,
+   "keys": [
+    "college",
+    "bangalore"
+   ]
+  },
+  {
+   "id": "priya_wed",
+   "year": 2016.5,
+   "about": "Priya married",
+   "fragment": 17,
+   "keys": [
+    "married",
+    "priya"
+   ]
+  },
+  {
+   "id": "suresh",
+   "year": 2018.0,
+   "about": "Suresh retired",
+   "fragment": 18,
+   "keys": [
+    "retired",
+    "suresh"
+   ]
+  },
+  {
+   "id": "ira",
+   "year": 2018.5,
+   "about": "Ira born",
+   "fragment": 20,
+   "keys": [
+    "ira",
+    "grandchild"
+   ]
+  },
+  {
+   "id": "handover",
+   "year": 2020.1,
+   "about": "handed the press to Arjun",
+   "fragment": 19,
+   "keys": [
+    "handed",
+    "press"
+   ]
+  }
+ ]
 }

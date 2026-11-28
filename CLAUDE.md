@@ -37,7 +37,7 @@ src/sargam/
   schema.sql    the store, including the paragraph build graph
 bin/sargam      entry point (no install needed)
 tests/          plain scripts, no framework
-bench/          cost of a whole memoir: cost.py over corpus/*.json
+bench/          a whole memoir: cost.py prices it, quality.py scores it
 examples/demo.py
 Dockerfile      git is installed on purpose -- publish.py shells out to it
 deploy/entrypoint.sh   chowns the volume, drops to a non-root user, one worker

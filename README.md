@@ -55,7 +55,7 @@ src/sargam/
   schema.sql    the store, including the paragraph build graph
 bin/sargam      entry point, no install needed
 tests/          plain scripts: timeline, pipeline, workspace, vault, server
-bench/          cost of a whole memoir: cost.py over corpus/*.json
+bench/          a whole memoir: cost.py prices it, quality.py scores it
 examples/demo.py
 ```
 
@@ -243,6 +243,11 @@ is built to prevent.
 49. Offline prose states a date once, and never lowercases a name.
 50. Model usage is kept per stage, and survives a reload and a failure.
 51. Progress counts every event, sentence and decade exactly once.
+52. A first visit is exactly a workspace with no memories in it.
+53. A typed year, decade or age lands exactly that, and nothing else does.
+54. *Not sure* tries another anchor; a skip holds across reloads until undone.
+55. The lata memoir is never dated or ordered wrongly, before or after a
+    simulated person answers every placement question.
 
 ## What a memoir costs
 
@@ -257,11 +262,37 @@ calls, or the render cache is broken and every recompile is billed in full.
 ```
 
 `bench/corpus/lata.json` is a fictional memoir told out of order, with the
-chronology it implies alongside, so the same corpus can score quality later.
+chronology it implies alongside, so the same corpus scores quality too.
 Results land in `bench/results/`, one file per corpus, model and day.
 
 Extraction sends the catalogue of every known event with each fragment, so its
 input grows with the memoir. That is the term to watch as memoirs get long.
+
+## How good a memoir is
+
+`bench/quality.py` builds the same corpus and scores it against the true
+chronology: how many true events were found, how many are placed within two
+years and in the right decade, how many windows exclude the true year, and
+how many pairs are put in the wrong order. The last two must be zero -- a
+memoir that is vague can be fixed by asking; one that is confidently wrong
+cannot, because nobody checks what they were not asked about. Then a simulated
+person answers every placement question from the true years and the scores
+are taken again.
+
+```
+.venv/bin/python bench/quality.py --offline                  # free
+.venv/bin/python bench/quality.py --model claude-sonnet-5-5  # real money
+```
+
+Each truth event names its fragment and words its summary will contain, so
+matching is deterministic and needs no model to judge it.
+
+Offline, on lata: all 21 events found, the 9 with a stated year placed and all
+in the right decade, nothing wrong. 65 questions order almost every pair (191
+right, 17 unknown) but place nothing new: an ordering answer can only squeeze
+an event between dated anchors, and here those are years apart. Typing a year
+or an age is what places those events. 24 of the 65 questions are about asides
+the offline extractor made into events.
 
 ## Hosting
 
