@@ -611,17 +611,56 @@ def test_the_lata_memoir_is_never_dated_or_ordered_wrongly() -> None:
     _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1] / "bench"))
     import quality
     r = quality.run("lata", verbose=False)
-    for k in ("extracted", "answered"):
-        s = r[k]
-        assert s["found"] == s["of"], (k, r["missing"])
+    ex, rem, orders = r["extracted"], r["remembers"], r["orders"]
+    assert ex["found"] == ex["of"], r["missing"]
+    for k, s in (("extracted", ex), ("remembers", rem["score"]),
+                 ("orders", orders["score"])):
         assert not s["wrong"], f"{k}: window excludes the true year for {s['wrong']}"
         assert not s["wrong_pairs"], f"{k}: wrong order {s['wrong_pairs']}"
-        assert s["decade"] == s["placed"], f"{k}: a placed event is in the wrong decade"
-    assert r["questions"]["conflicts"] == 0, r["questions"]
-    assert not r["questions"]["exhausted"], "the question loop did not terminate"
-    assert r["answered"]["order_right"] > r["extracted"]["order_right"], \
-        "answering questions did not order anything"
-    print("ok  the lata memoir is never dated or ordered wrongly, before or after answers")
+    for p in (rem, orders):
+        assert p["questions"]["conflicts"] == 0, p["questions"]
+        assert not p["questions"]["exhausted"], "the question loop did not terminate"
+    assert ex["decade"] == ex["placed"], "a stated year landed in the wrong decade"
+    assert rem["score"]["placed"] == ex["of"], "remembering the years left events unplaced"
+    assert rem["questions"]["about_true_events"] < orders["questions"]["about_true_events"], \
+        "asking for the year did not save questions"
+    assert orders["score"]["order_right"] > ex["order_right"], \
+        "answering orderings did not order anything"
+    print("ok  the lata memoir is never dated or ordered wrongly, whoever answers")
+
+
+def test_the_year_is_asked_only_where_ordering_cannot_place() -> None:
+    from sargam import ask as A, placement as P
+    with tmp() as t:
+        st = t.st
+        f = st.add_fragment("dated")
+        for y in (1960, 1990):                       # thirty years, no anchor between
+            ev = st.add_event(f"event of {y}", from_fragment=f)
+            st.assert_constraint(ev.s, 0, days(f"{y}-01-01"), days(f"{y}-12-31"),
+                                 PROV_ABSOLUTE, f)
+        x = st.add_event("something in between", from_fragment=f)
+        st.assert_constraint(x.s, 0, days("1961-01-01"), days("1989-12-31"),
+                             PROV_ABSOLUTE, f)
+        eid, q = A.next_placement(st)
+        assert eid == x.id and q.mode == "year", q
+        assert "1961" in q.rationale and "1989" in q.rationale, q.rationale
+        assert not A.apply_placement(st, q, 0)[0]
+        eid, q = A.next_placement(st)
+        assert eid == x.id and q.mode == "order", \
+            "I don't know the year was asked the year again"
+
+    with tmp() as t:                                 # a dated year every 18 months
+        st = t.st
+        f = st.add_fragment("dated")
+        for i in range(12):
+            y = 1960 + i * 1.5
+            ev = st.add_event(f"event {i}", from_fragment=f)
+            d = as_date(days("1960-01-01") + (y - 1960) * YEAR)
+            st.assert_constraint(ev.s, 0, days(d), days(d) + 60, PROV_ABSOLUTE, f)
+        x = st.add_event("something undated", from_fragment=f)
+        eid, q = A.next_placement(st)
+        assert eid == x.id and q.mode == "order", "dense anchors still asked the year"
+    print("ok  the year is asked where anchors are sparse, orderings where they are dense")
 
 
 if __name__ == "__main__":
@@ -646,4 +685,5 @@ if __name__ == "__main__":
     test_a_typed_answer_lands_only_what_it_says()
     test_not_sure_and_skip_move_on_and_are_remembered()
     test_the_lata_memoir_is_never_dated_or_ordered_wrongly()
+    test_the_year_is_asked_only_where_ordering_cannot_place()
     print("\nall pipeline properties hold")

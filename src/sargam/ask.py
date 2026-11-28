@@ -39,7 +39,8 @@ def next_placement(store, exclude: frozenset[str] = frozenset()):
         if eid in skipped:
             continue
         q = P.next_question(store.tl, eid,
-                            exclude=exclude | gave_up.get(eid, frozenset()))
+                            exclude=exclude | gave_up.get(eid, frozenset()),
+                            ask_year=eid not in sk["no_year"])
         if q is not None:
             return eid, q
     return None
@@ -100,6 +101,9 @@ def apply_placement(store, q, choice: int,
     """Land one answer. Returns (changed, message)."""
     opt = q.options[choice]
     tl = store.tl
+    if opt.kind == P.NO_YEAR:
+        store.add_skip(q.event_id, "no_year")
+        return False, "comparing it with other memories instead"
     if opt.kind == P.UNSURE:
         # Not sure about this anchor: the next question tries another one.
         anchor = next((o.anchor_id for o in q.options if o.anchor_id), None)
@@ -165,8 +169,9 @@ def question_stream(store, limit: int = 20):
             return
         eid, q = nxt
         anchor = q.options[0].anchor_id
-        if anchor in seen:
-            return
-        seen.add(anchor)
+        if anchor is not None:
+            if anchor in seen:
+                return
+            seen.add(anchor)
         yield ("placement", q)
         asked += 1

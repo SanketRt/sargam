@@ -389,8 +389,9 @@ class Store:
         self.db.commit()
 
     def skips(self) -> dict:
-        """{"skip": {event}, "settled": {event}, "anchor": {event: {anchor}}}"""
-        out: dict = {"skip": set(), "settled": set(), "anchor": {}}
+        """{"skip"|"settled"|"no_year": {event}, "anchor": {event: {anchor}}}"""
+        out: dict = {"skip": set(), "settled": set(), "no_year": set(),
+                     "anchor": {}}
         for r in self.db.execute("SELECT event_id, kind, anchor_id FROM skips"):
             if r["kind"] == "anchor":
                 out["anchor"].setdefault(r["event_id"], set()).add(r["anchor_id"])
@@ -400,8 +401,9 @@ class Store:
         return out
 
     def clear_skips(self) -> None:
-        """Ask again: drops skips and given-up anchors, never a settled answer."""
-        self.db.execute("DELETE FROM skips WHERE kind != 'settled'")
+        """Ask again: brings back skipped events and given-up anchors. A
+        settled answer, or "I don't know the year", is not a skip."""
+        self.db.execute("DELETE FROM skips WHERE kind IN ('skip', 'anchor')")
         self.db.commit()
 
     # ------------------------------------------------------------ unresolved

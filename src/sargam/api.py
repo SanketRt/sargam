@@ -101,6 +101,7 @@ def snapshot(ctx: Ctx) -> dict:
                 "prompt": pq.prompt,
                 "rationale": pq.rationale,
                 "guess": pq.guess,
+                "mode": pq.mode,
                 "ages": A.birth(st) is not None,
                 "options": [{"kind": o.kind, "anchor_id": o.anchor_id,
                              "label": o.label} for o in pq.options],
@@ -456,8 +457,9 @@ details[open] summary::before{transform:rotate(90deg)}
  border:1px solid var(--border-strong);border-radius:var(--radius-sm);
  background:var(--bg);color:var(--text)}
 .typed input::placeholder{color:var(--faint)}
-.q-foot{display:flex;justify-content:space-between;align-items:center;gap:.7rem;
- margin-top:.75rem}
+.q-foot{display:flex;justify-content:space-between;align-items:center;
+ gap:.4rem .7rem;margin-top:.75rem;flex-wrap:wrap}
+.q-foot>span:last-child{white-space:nowrap;font-size:.78rem;color:var(--faint)}
 .link{font:inherit;font-size:.78rem;color:var(--muted);background:none;border:0;
  padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px;
  white-space:nowrap}
@@ -895,7 +897,18 @@ function drawQuestion(){
  const head=`<div class="q-head"><span>${q.kind==='entity'?'Who is this?':'When was this?'}</span>
    <span>${plural(left,'question')} left</span></div>`;
  const key=i=>i<9?`<kbd>${i+1}</kbd>`:'';
- if(q.kind==='placement'){
+ if(q.kind==='placement'&&q.mode==='year'){
+  // The year box is the question here, so it leads; the one option is the
+  // way out to ordering questions, and is not on a number key.
+  qd.innerHTML=`<div class="q">${head}<p class="prompt">${esc(q.prompt)}</p>
+   <form class="typed" onsubmit="placeTyped(event)">
+     <input id="when" autocomplete="off" aria-label="When was this"
+      placeholder="${q.ages?'1985, the 1980s, or age 12':'1985, or the 1980s'}">
+     <button class="btn btn-sm btn-solid">Set</button></form>
+   <div class="q-foot"><span class="why">${esc(q.rationale||'')}</span>
+     <span><button class="link" onclick="answer(0)">${esc(q.options[0].label)}</button>
+     &middot; <button class="link" onclick="skipQ()">Skip</button></span></div></div>`;
+ }else if(q.kind==='placement'){
   qd.innerHTML=`<div class="q">${head}<p class="prompt">${esc(q.prompt)}</p>`
    +q.options.map((o,i)=>`<button class="btn opt" onclick="answer(${i})">
      <span>${key(i)}${esc(o.label)}</span>${q.guess===i?'<span class="tag">likely</span>':''}</button>`).join('')
@@ -917,7 +930,7 @@ document.addEventListener('keydown',e=>{
  const t=e.target.tagName;
  if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT') return;
  const i=Number(e.key)-1;
- if(!(i>=0&&i<S.question.options.length)) return;
+ if(S.question.mode==='year'||!(i>=0&&i<S.question.options.length)) return;
  e.preventDefault();
  (S.question.kind==='placement'?answer:bind)(i);
 });

@@ -5,7 +5,8 @@ How well a memoir comes out, scored against a corpus's known chronology.
 Builds the corpus as `sargam add` would, then measures:
 
   found     true events that extraction produced at all
-  placed    found events narrowed to two years or less
+  placed    found events the product counts as placed: narrowed to two years
+            or less, or given a year by the person ("around 1985")
   decade    placed events in the right decade
   wrong     found events whose proven window excludes the true year -- the
             solver stating something false with confidence. Must be zero.
@@ -14,8 +15,14 @@ Builds the corpus as `sargam add` would, then measures:
 
 Then a simulated person answers the placement questions from the true years
 and the same scores are taken again, along with how many questions it took.
-The simulation answers only orderings, never types a year: that measures what
-the question picker costs a person, not how well they remember.
+Two people, on two fresh builds:
+
+  remembers  answers "when was it?" with "around <year>", rounded -- roughly
+             right, never exact
+  orders     never knows a year, so says so and answers orderings only
+
+The gap between them is what a typed year is worth, and what the question
+picker costs someone who cannot recall dates.
 
     .venv/bin/python bench/quality.py --offline        # free, no calls
     .venv/bin/python bench/quality.py                  # spends money
@@ -74,6 +81,7 @@ def score(st, truth: list[dict], m: dict[str, str]) -> dict:
         return d.year + (d.timetuple().tm_yday - 1) / 365.2425
 
     tl = st.tl
+    settled = st.skips()["settled"]
     year = {t["id"]: t["year"] for t in truth}
     placed = decade = 0
     wrong: list[str] = []
@@ -85,7 +93,7 @@ def score(st, truth: list[dict], m: dict[str, str]) -> dict:
         hi_y = frac(hi) if hi < 1e17 else 1e9
         if y < lo_y - FUZZ or y > hi_y + FUZZ:
             wrong.append(tid)
-        if tl.slack(eid) <= 2 * YEAR:
+        if tl.slack(eid) <= 2 * YEAR or eid in settled:
             placed += 1
             mid = (lo_y + hi_y) / 2
             errors.append(abs(mid - y))
@@ -115,15 +123,15 @@ def score(st, truth: list[dict], m: dict[str, str]) -> dict:
 
 
 def ask_until_done(st, truth: list[dict], m: dict[str, str],
-                   budget: int = 200) -> dict:
-    """Answer placement questions the way someone who knows the true years
-    would. An event with no truth (an aside the extractor made into an event)
-    is skipped, as a person would skip a question that makes no sense."""
+                   person: str = "remembers", budget: int = 200) -> dict:
+    """Answer placement questions as `person` would, from the true years. An
+    event with no truth (an aside the extractor made into an event) is
+    skipped, as a person would skip a question that makes no sense."""
     from sargam import ask as A
     from sargam import placement as P
 
     year = {m[t["id"]]: t["year"] for t in truth if t["id"] in m}
-    asked = on_truth = conflicts = 0
+    asked = on_truth = conflicts = typed = 0
     while asked < budget:
         nxt = A.next_placement(st)
         if nxt is None:
@@ -134,6 +142,14 @@ def ask_until_done(st, truth: list[dict], m: dict[str, str],
             A.skip(st, eid)
             continue
         on_truth += 1
+        if q.mode == "year":
+            if person == "remembers":
+                typed += 1
+                ok, msg = A.place_typed(st, eid, f"around {round(year[eid])}")
+            else:
+                ok, msg = A.apply_placement(st, q, 0)
+            conflicts += "contradicts" in msg
+            continue
         anchor = q.options[0].anchor_id
         if anchor not in year:
             choice = next(i for i, o in enumerate(q.options) if o.kind == P.UNSURE)
@@ -143,7 +159,7 @@ def ask_until_done(st, truth: list[dict], m: dict[str, str],
             choice = next(i for i, o in enumerate(q.options) if o.kind == kind)
         ok, msg = A.apply_placement(st, q, choice)
         conflicts += "contradicts" in msg
-    return {"asked": asked, "about_true_events": on_truth,
+    return {"asked": asked, "about_true_events": on_truth, "typed": typed,
             "conflicts": conflicts, "exhausted": asked >= budget}
 
 
@@ -152,17 +168,25 @@ def run(corpus_name: str = "lata", verbose: bool = True) -> dict:
     from build import build, corpus
 
     c = corpus(corpus_name)
-    with tempfile.TemporaryDirectory() as tmp:
-        st = W.for_user("bench", pathlib.Path(tmp)).create().open()
-        stats, _, fids = build(st, c["fragments"], verbose=verbose)
-        m = match(st, c["truth"], fids)
-        before = score(st, c["truth"], m)
-        loop = ask_until_done(st, c["truth"], m)
-        after = score(st, c["truth"], m)
-        st.close()
-    return {"corpus": corpus_name, "stats": stats,
-            "missing": [t["id"] for t in c["truth"] if t["id"] not in m],
-            "extracted": before, "questions": loop, "answered": after}
+    out: dict = {"corpus": corpus_name}
+    # A fresh build per person: answers change the network, and the second
+    # person must not inherit the first one's.
+    for person in PEOPLE:
+        with tempfile.TemporaryDirectory() as tmp:
+            st = W.for_user("bench", pathlib.Path(tmp)).create().open()
+            stats, _, fids = build(st, c["fragments"],
+                                   verbose=verbose and person == PEOPLE[0])
+            m = match(st, c["truth"], fids)
+            out.setdefault("stats", stats)
+            out.setdefault("missing", [t["id"] for t in c["truth"] if t["id"] not in m])
+            out.setdefault("extracted", score(st, c["truth"], m))
+            out[person] = {"questions": ask_until_done(st, c["truth"], m, person),
+                           "score": score(st, c["truth"], m)}
+            st.close()
+    return out
+
+
+PEOPLE = ("remembers", "orders")
 
 
 def report(r: dict) -> None:
@@ -176,15 +200,15 @@ def report(r: dict) -> None:
               f"median error {s['median_error_years']} y")
     print()
     line("extracted", r["extracted"])
-    q = r["questions"]
-    print(f"questions  {q['asked']} asked, {q['about_true_events']} about real "
-          f"events, {q['conflicts']} conflicts"
-          + ("  (budget ran out)" if q["exhausted"] else ""))
-    line("answered", r["answered"])
+    for p in PEOPLE:
+        q = r[p]["questions"]
+        print(f"{p:<10} {q['asked']} questions, {q['about_true_events']} about "
+              f"real events, {q['typed']} typed, {q['conflicts']} conflicts"
+              + ("  (budget ran out)" if q["exhausted"] else ""))
+        line("", r[p]["score"])
     if r["missing"]:
         print(f"not found: {', '.join(r['missing'])}")
-    for k in ("extracted", "answered"):
-        s = r[k]
+    for k, s in [("extracted", r["extracted"])] + [(p, r[p]["score"]) for p in PEOPLE]:
         if s["wrong"]:
             print(f"WRONG DATES ({k}): {', '.join(s['wrong'])}")
         if s["wrong_pairs"]:
@@ -214,7 +238,8 @@ def main() -> int:
         path = out / f"quality-{a.corpus}-{model}-{r['date']}.json"
         path.write_text(json.dumps(r, indent=1) + "\n")
         print(f"wrote {path.relative_to(ROOT)}")
-    bad = any(r[k]["wrong"] or r[k]["wrong_pairs"] for k in ("extracted", "answered"))
+    scores = [r["extracted"]] + [r[p]["score"] for p in PEOPLE]
+    bad = any(s["wrong"] or s["wrong_pairs"] for s in scores)
     return 1 if bad else 0
 
 

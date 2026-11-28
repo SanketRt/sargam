@@ -248,6 +248,7 @@ is built to prevent.
 54. *Not sure* tries another anchor; a skip holds across reloads until undone.
 55. The lata memoir is never dated or ordered wrongly, before or after a
     simulated person answers every placement question.
+56. The year is asked where anchors are sparse, orderings where they are dense.
 
 ## What a memoir costs
 
@@ -275,9 +276,10 @@ chronology: how many true events were found, how many are placed within two
 years and in the right decade, how many windows exclude the true year, and
 how many pairs are put in the wrong order. The last two must be zero -- a
 memoir that is vague can be fixed by asking; one that is confidently wrong
-cannot, because nobody checks what they were not asked about. Then a simulated
-person answers every placement question from the true years and the scores
-are taken again.
+cannot, because nobody checks what they were not asked about. Then two
+simulated people answer every placement question from the true years, each on
+a fresh build: one who *remembers* roughly ("around 1985"), and one who
+*orders* -- never knows a year and only compares.
 
 ```
 .venv/bin/python bench/quality.py --offline                  # free
@@ -287,12 +289,20 @@ are taken again.
 Each truth event names its fragment and words its summary will contain, so
 matching is deterministic and needs no model to judge it.
 
-Offline, on lata: all 21 events found, the 9 with a stated year placed and all
-in the right decade, nothing wrong. 65 questions order almost every pair (191
-right, 17 unknown) but place nothing new: an ordering answer can only squeeze
-an event between dated anchors, and here those are years apart. Typing a year
-or an age is what places those events. 24 of the 65 questions are about asides
-the offline extractor made into events.
+Offline, on lata:
+
+| | questions about real events | placed | wrong dates | pairs ordered right / unknown |
+|---|---|---|---|---|
+| extracted only | -- | 9 of 21 | 0 | 36 / 172 |
+| remembers | 12, all typed | 21 of 21 | 0 | 85 / 123 |
+| orders | 53 | 9 of 21 | 0 | 191 / 17 |
+
+Ordering answers alone place nothing new here: they can only squeeze an event
+between dated anchors, and lata's are years apart. So the question picker asks
+for the year outright when that is the case (`placement.ordering_width`), or
+when nothing is left to compare against, and falls back to orderings once the
+person says they do not know it. The 24 further questions in each run are
+about asides the offline extractor made into events.
 
 ## Hosting
 
@@ -403,7 +413,10 @@ ones.
 an age. An age counts from the narrator's own birth ("I was born ...") once
 that is placed; without it the answer is refused rather than guessed. A typed
 answer is taken as being as precise as the person knows it, so the event
-counts as placed and is not asked about again, however wide the window. *Not
+counts as placed and is not asked about again, however wide the window. Where the dated
+events around it are too far apart for before/after answers to place it, the
+question asks for the year outright, with *I don't know the year* falling
+back to orderings. *Not
 sure* asks against a different anchor next time; *Skip this one* sets the
 event aside until *Ask again*. Both are stored in `skips`, so a reload does
 not bring the same question back.

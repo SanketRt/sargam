@@ -13,11 +13,11 @@ import math
 import re
 from dataclasses import dataclass
 
-from .timeline import PROV_USER_PLACED, YEAR, Event, Timeline, as_date
+from .timeline import INF, PROV_USER_PLACED, YEAR, Event, Timeline, as_date
 
 # Answer kinds an option can carry.
-BEFORE, AFTER, DURING, COINCIDENT, UNSURE = (
-    "before", "after", "during", "coincident", "unsure")
+BEFORE, AFTER, DURING, COINCIDENT, UNSURE, NO_YEAR = (
+    "before", "after", "during", "coincident", "unsure", "no_year")
 
 
 @dataclass
@@ -34,6 +34,9 @@ class Question:
     options: list[Option]
     guess: int | None = None     # index into options
     rationale: str = ""
+    # "order": pick before / around / after an anchor. "year": type when it
+    # was, with NO_YEAR as the way out to ordering questions.
+    mode: str = "order"
 
 
 def salience(tl: Timeline, ev: Event) -> float:
@@ -74,14 +77,60 @@ def _pivot(tl: Timeline, cands: list[Event]) -> Event:
     return cands[best]
 
 
+def ordering_width(tl: Timeline, event_id: str,
+                   max_slack_years: float = 1.5) -> float:
+    """Roughly how wide the event's window ends up if every ordering question
+    is answered: its current window split by the dated anchors inside it.
+    Ordering can only squeeze an event between anchors, so where anchors are
+    years apart no number of before/after answers will place it."""
+    pts = sorted((tl.bounds(ev.s)[0] + tl.bounds(ev.s)[1]) / 2
+                 for ev in tl.events.values()
+                 if ev.id != event_id and tl.slack(ev.id) <= max_slack_years * YEAR)
+    if not pts:
+        return INF
+    # Only the stretch the anchors cover counts. Past the last anchor there is
+    # nothing to order against, and that case is the empty-candidates one in
+    # next_question.
+    lo, hi = tl.event_bounds(event_id)
+    lo, hi = max(lo, pts[0]), min(hi, pts[-1])
+    if hi <= lo:
+        return 0.0
+    inside = sum(lo <= p <= hi for p in pts)
+    return (hi - lo) / (inside + 1)
+
+
+def _span(tl: Timeline, event_id: str) -> str:
+    lo, hi = tl.event_bounds(event_id)
+    if lo > -INF and hi < INF:
+        return f"somewhere between {as_date(lo).year} and {as_date(hi).year}"
+    if lo > -INF:
+        return f"after {as_date(lo).year}"
+    if hi < INF:
+        return f"before {as_date(hi).year}"
+    return ""
+
+
 def next_question(tl: Timeline, event_id: str,
                   tolerance_days: float = 2 * YEAR,
-                  exclude: frozenset[str] = frozenset()) -> Question | None:
-    """None when the event is placed tightly enough, or when no anchor is left
-    whose order we cannot already prove."""
+                  exclude: frozenset[str] = frozenset(),
+                  ask_year: bool = True) -> Question | None:
+    """None when the event is placed tightly enough, or when nothing is left
+    to ask. Asks for the year outright when ordering answers could not place
+    the event -- anchors too sparse, or none left to compare against;
+    `ask_year=False` once the person has said they do not know it."""
     if tl.slack(event_id) <= tolerance_days:
         return None
+    ev = tl.events[event_id]
     cands = anchors(tl, event_id, exclude=exclude)
+    if ask_year and (not cands
+                     or ordering_width(tl, event_id) > 2 * tolerance_days):
+        span = _span(tl, event_id)
+        return Question(
+            event_id=event_id,
+            prompt=f"When was \u201c{ev.summary or ev.id}\u201d?",
+            options=[Option(NO_YEAR, None, "I don\u2019t know the year")],
+            rationale=f"From what you have said, {span}." if span else "",
+            mode="year")
     if not cands:
         return None
 
@@ -95,7 +144,6 @@ def next_question(tl: Timeline, event_id: str,
         Option(AFTER, piv.id, f"After {label}"),
         Option(UNSURE, None, "Not sure"),
     ]
-    ev = tl.events[event_id]
     guess, why = _guess(tl, ev, piv)
     return Question(
         event_id=event_id,
@@ -185,11 +233,12 @@ def question_budget(n_anchors: int) -> int:
 
 
 def place(tl: Timeline, event_id: str, oracle, max_questions: int = 12) -> int:
-    """Drive the loop to completion. `oracle(question) -> int` is the user in
-    production and a simulated answerer in tests. Returns questions asked."""
+    """Drive the ordering search to completion. `oracle(question) -> int`
+    picks an option. Returns questions asked. Orderings only: this is the
+    search whose cost is logarithmic, and a year question is not part of it."""
     asked, seen = 0, set()
     while asked < max_questions:
-        q = next_question(tl, event_id, exclude=frozenset(seen))
+        q = next_question(tl, event_id, exclude=frozenset(seen), ask_year=False)
         if q is None:
             break
         choice = oracle(q)

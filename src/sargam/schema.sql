@@ -177,6 +177,7 @@ CREATE INDEX usage_at ON usage(at);
 --   anchor  not sure how it relates to anchor_id, so ask against another
 --   settled they gave it as precisely as they know ("around 1990"), so it is
 --           placed for every purpose even when the window is wide
+--   no_year they do not know the year, so ask orderings rather than the year
 -- Kept rather than inferred from `questions`: a skip that is not remembered
 -- is asked again on the very next page load.
 CREATE TABLE skips (

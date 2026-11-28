@@ -195,6 +195,8 @@ def cmd_ask(args) -> None:
 
 
 def _ask_placement(st, q) -> int:
+    if q.mode == "year":
+        return _ask_year(st, q)
     print(f"\n{bold(q.prompt)}")
     for i, o in enumerate(q.options):
         mark = dim("  <- guess") if q.guess == i else ""
@@ -218,6 +220,24 @@ def _ask_placement(st, q) -> int:
     print(f"   {green(msg) if changed else yellow(msg)}")
     if changed:
         st.mark_dirty({q.event_id})
+    return 1
+
+
+def _ask_year(st, q) -> int:
+    print(f"\n{bold(q.prompt)}")
+    if q.rationale:
+        print(dim(f"   ({q.rationale})"))
+    print(dim("   a year, a decade, an age, or ? if you don't know"))
+    raw = input("   > ").strip()
+    if raw in ("q", "quit", ""):
+        raise SystemExit(0)
+    if raw == "?":
+        changed, msg = A.apply_placement(st, q, 0)
+    else:
+        changed, msg = A.place_typed(st, q.event_id, raw)
+        if changed:
+            st.mark_dirty({q.event_id})
+    print(f"   {green(msg) if changed else yellow(msg)}")
     return 1
 
 
