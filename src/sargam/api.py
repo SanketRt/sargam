@@ -58,6 +58,9 @@ def snapshot(ctx: Ctx) -> dict:
     tl = st.tl
     events = []
     settled = st.skips()["settled"]
+    answers: dict[str, list] = {}
+    for a in st.user_answers():
+        answers.setdefault(a["event_id"], []).append({"id": a["id"], "label": a["label"]})
     for ev in tl.order():
         lo, hi = tl.event_bounds(ev.id)
         loose = bool(tl.slack(ev.id) > 2 * YEAR) and ev.id not in settled
@@ -70,6 +73,7 @@ def snapshot(ctx: Ctx) -> dict:
             "loose": loose,
             "decade": None if loose else as_date((lo + hi) / 2).year // 10 * 10,
             "entities": sorted(ev.entities),
+            "answers": answers.get(ev.id, []),
         })
 
     paras = []
@@ -137,7 +141,9 @@ def progress(st, events: list[dict], paras: list[dict], pending: dict) -> dict:
         decades = {d: decades.get(d, 0)
                    for d in range(min(decades), max(decades) + 10, 10)}
     answered = st.db.execute(
-        "SELECT (SELECT COUNT(*) FROM questions WHERE answer IS NOT NULL)"
+        "SELECT (SELECT COUNT(*) FROM questions q WHERE answer IS NOT NULL"
+        "    AND NOT EXISTS (SELECT 1 FROM constraints c"
+        "                    WHERE c.question_id = q.id AND c.retracted = 1))"
         " + (SELECT COUNT(*) FROM unresolved WHERE kind = 'entity'"
         "    AND settled = 1)").fetchone()[0]
     return {
@@ -176,7 +182,11 @@ def answer(ctx: Ctx, body: dict) -> dict:
     changed, msg = A.apply_placement(st, q, body["choice"], question_id=qid)
     if changed:
         st.mark_dirty({q.event_id})
-    return {"ok": changed, "message": msg}
+    out = {"ok": changed, "message": msg}
+    if A.CONTRADICTS in msg:
+        anchor = opts[body["choice"]].anchor_id
+        out["answers"] = A.blocking(st, st.user_answers({q.event_id, anchor} - {None}))
+    return out
 
 
 def place(ctx: Ctx, body: dict) -> dict:
@@ -188,7 +198,23 @@ def place(ctx: Ctx, body: dict) -> dict:
     ok, msg = A.place_typed(st, eid, str(body.get("text") or "")[:80])
     if ok:
         st.mark_dirty({eid})
-    return {"ok": ok, "message": msg}
+    out = {"ok": ok, "message": msg}
+    if A.CONTRADICTS in msg:
+        out["answers"] = A.blocking(st, st.user_answers({eid}))
+    return out
+
+
+def retract(ctx: Ctx, body: dict) -> dict:
+    """Take back one earlier answer."""
+    try:
+        cid = int(body.get("answer_id"))
+    except (TypeError, ValueError):
+        return {"ok": False, "message": "no such answer"}
+    eid = ctx.store.retract_answer(cid)
+    if eid is None:
+        return {"ok": False, "message": "no such answer"}
+    ctx.store.mark_dirty({eid})
+    return {"ok": True, "message": "answer taken back"}
 
 
 def skip(ctx: Ctx, body: dict) -> dict:
@@ -274,7 +300,7 @@ def capture(ctx: Ctx, body: dict) -> dict:
 ROUTES = {"/api/answer": answer, "/api/entity": bind_entity,
           "/api/freeze": set_frozen, "/api/compile": compile_now,
           "/api/add": capture, "/api/place": place, "/api/skip": skip,
-          "/api/unskip": unskip}
+          "/api/unskip": unskip, "/api/retract": retract}
 
 
 # ---------------------------------------------------------------------- page
@@ -412,6 +438,21 @@ main{max-width:var(--maxw);margin:0 auto;padding:1.5rem;
  min-width:5.2rem;font-size:.8rem;padding-top:.08rem}
 .ev.loose .yr{color:var(--warn)}
 .ev-sum{color:var(--text-soft)}
+details.ev-d{margin:0;border-bottom:1px solid var(--border)}
+details.ev-d:last-child{border-bottom:0}
+details.ev-d>summary.ev{border-bottom:0;font-size:.875rem;color:inherit;cursor:pointer}
+details.ev-d>summary.ev::before{display:none}
+.n-ans{margin-left:auto;align-self:center;font-size:.66rem;color:var(--faint);
+ border:1px solid var(--border);border-radius:var(--radius-pill);padding:0 .4rem;
+ font-variant-numeric:tabular-nums}
+.answers{list-style:none;margin:0 0 .5rem;padding:0;font-size:.78rem;color:var(--muted)}
+.answers li{display:flex;justify-content:space-between;gap:.7rem;padding:.25rem 0;
+ align-items:baseline}
+.clash{border:1px solid var(--warn);background:var(--warn-soft);
+ border-radius:var(--radius-sm);padding:.65rem .8rem;margin-bottom:.9rem;font-size:.82rem}
+.clash p{margin:0 0 .35rem;color:var(--text-soft);line-height:1.5}
+.clash .answers{margin:0}
+.ev-d .answers{border-left:2px solid var(--border);padding-left:.7rem;margin-left:.15rem}
 
 .para{border:1px solid var(--border);border-radius:var(--radius-sm);
  padding:1rem 1.05rem;margin-bottom:.9rem;background:var(--bg)}
@@ -804,8 +845,14 @@ function drawProgress(){
 function drawTimeline(){
  const el=document.getElementById('timeline');
  if(!S.events.length){el.innerHTML='<p class="empty">Events appear here, in order, as you add memories.</p>';return;}
- const row=e=>`<div class="ev ${e.loose?'loose':''}"><span class="yr">${esc(e.year)}</span>
-   <span class="ev-sum">${esc(e.summary)}</span></div>`;
+ const row=e=>{
+  const body=`<span class="yr">${esc(e.year)}</span><span class="ev-sum">${esc(e.summary)}</span>`;
+  if(!e.answers.length) return `<div class="ev ${e.loose?'loose':''}">${body}</div>`;
+  // Events placed by an answer open to show those answers, each one undoable.
+  return `<details class="ev-d"><summary class="ev ${e.loose?'loose':''}">${body}
+    <span class="n-ans" title="placed by your answers">${e.answers.length}</span></summary>
+    ${answerList(e.answers)}</details>`;
+ };
  const placed=S.events.filter(e=>!e.loose), loose=S.events.filter(e=>e.loose);
  let h='', last=null;
  for(const e of placed){
@@ -890,12 +937,26 @@ function emptyManuscript(){
    <h3>Chapter ${i+1} <small>${t}</small></h3><p>${p}</p></section>`).join('')+`</div></div>`;
 }
 
+let CLASH=null;   // {event_id, answers}: the last answer that did not fit
+function answerList(answers){
+ return `<ul class="answers">`+answers.map(a=>`<li><span>${esc(a.label)}</span>
+   <button class="link" onclick="retract(${Number(a.id)})">Take back</button></li>`).join('')+`</ul>`;
+}
+function clash(){
+ const q=S.question;
+ if(!CLASH||!q||CLASH.event_id!==q.event_id) return '';
+ return `<div class="clash"><p>That does not fit with something already known.`
+  +(CLASH.answers.length?` If one of your earlier answers was wrong, take it back and answer again:</p>`
+    +answerList(CLASH.answers)
+   :` It comes from what you wrote, not from an answer, so it cannot be taken back here.</p>`)
+  +`</div>`;
+}
 function drawQuestion(){
  const q=S.question,qd=document.getElementById('question');
  if(!q){qd.innerHTML='';return;}
  const left=S.progress.questions.left;
  const head=`<div class="q-head"><span>${q.kind==='entity'?'Who is this?':'When was this?'}</span>
-   <span>${plural(left,'question')} left</span></div>`;
+   <span>${plural(left,'question')} left</span></div>`+clash();
  const key=i=>i<9?`<kbd>${i+1}</kbd>`:'';
  if(q.kind==='placement'&&q.mode==='year'){
   // The year box is the question here, so it leads; the one option is the
@@ -1008,12 +1069,22 @@ async function capture(){
 }
 async function answer(i){const q=S.question;
  const r=await post('/api/answer',{event_id:q.event_id,prompt:q.prompt,
-  options:q.options,choice:i});toast(r.message||'recorded');await load(true);}
+  options:q.options,choice:i});
+ CLASH=r.answers?{event_id:q.event_id,answers:r.answers}:null;
+ toast(r.message||'recorded');await load(true);}
+async function retract(id){
+ const r=await post('/api/retract',{answer_id:id});
+ if(CLASH) CLASH.answers=CLASH.answers.filter(a=>a.id!==id);
+ toast(r.message);await load(true);}
 async function placeTyped(ev){ev.preventDefault();
  const el=document.getElementById('when'), text=(el.value||'').trim();
  if(!text){el.focus();return;}
  const r=await post('/api/place',{event_id:S.question.event_id,text:text});
- toast(r.message); if(r.ok) await load(true); else el.focus();}
+ CLASH=r.answers?{event_id:S.question.event_id,answers:r.answers}:null;
+ toast(r.message);
+ if(r.ok||CLASH){await load(true);
+  const again=document.getElementById('when'); if(again&&!r.ok){again.value=text;again.focus();}}
+ else el.focus();}
 async function skipQ(){
  const r=await post('/api/skip',{event_id:S.question.event_id});
  toast(r.message); await load(true);}

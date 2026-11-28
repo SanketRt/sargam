@@ -21,6 +21,9 @@ import re
 
 from .timeline import INF, PROV_USER_PLACED, YEAR, days
 
+# The message a rejected answer carries; the UI keys the undo offer on it.
+CONTRADICTS = "contradicts what is already known"
+
 
 def loosest(store, tolerance_days: float = 2 * YEAR) -> list[str]:
     """Unplaced events, loosest first -- the ones where an answer buys most.
@@ -89,11 +92,39 @@ def place_typed(store, event_id: str, text: str) -> tuple[bool, str]:
     ok, _ = store.assert_constraint(x, y, lo_d, hi_d, provenance=PROV_USER_PLACED,
                                     question_id=qid, note=f"user typed: {text}")
     if not ok:
-        return False, ("that contradicts what is already known; "
-                       "recorded as a conflict")
+        return False, f"that {CONTRADICTS}"
     # As precise as they know it: stop asking, even when the window is wide.
     store.add_skip(event_id, "settled")
     return True, "placed"
+
+
+def blocking(store, answers: list[dict]) -> list[dict]:
+    """Of `answers`, the ones that each alone stand in the way of the
+    assertion the store last rejected: drop that one answer and it would fit.
+    Offering only these keeps "take one back" from listing answers that are
+    fine. If no single answer is to blame, all of them are offered."""
+    import copy
+    from .store import _dec
+    rej = store.db.execute("SELECT x_point, y_point, lo_days, hi_days FROM conflicts "
+                           "ORDER BY id DESC LIMIT 1").fetchone()
+    if rej is None or not answers:
+        return answers
+    x, y, lo, hi = rej["x_point"], rej["y_point"], _dec(rej["lo_days"]), _dec(rej["hi_days"])
+    rows = {r["id"]: r for r in store.db.execute(
+        f"SELECT id, x_point, y_point, lo_days, hi_days FROM constraints "
+        f"WHERE id IN ({','.join('?' * len(answers))})", [a["id"] for a in answers])}
+    out = []
+    for a in answers:
+        r = rows[a["id"]]
+        key = (r["x_point"], r["y_point"], _dec(r["lo_days"]), _dec(r["hi_days"]))
+        tl = copy.deepcopy(store.tl)
+        c = next((k for k in tl.constraints if (k.x, k.y, k.lo, k.hi) == key), None)
+        if c is None:
+            continue
+        tl.retract(c)
+        if tl._admits(x, y, lo, hi):
+            out.append(a)
+    return out or answers
 
 
 def apply_placement(store, q, choice: int,
@@ -128,8 +159,7 @@ def apply_placement(store, q, choice: int,
         return False, "unknown option"
 
     if not ok:
-        return False, ("that contradicts what is already known; "
-                       "recorded as a conflict")
+        return False, f"that {CONTRADICTS}"
     return True, "placed"
 
 

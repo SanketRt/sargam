@@ -365,6 +365,49 @@ class Store:
                         (resolution, cid))
         self.db.commit()
 
+    def user_answers(self, event_ids: set[str] | None = None) -> list[dict]:
+        """The person's own live answers, oldest first, each with the event it
+        was about and the answer as they saw it."""
+        rows = self.db.execute(
+            "SELECT c.id, c.note, q.event_id, q.options, q.answer FROM constraints c "
+            "JOIN questions q ON q.id = c.question_id "
+            "WHERE c.retracted = 0 ORDER BY c.id").fetchall()
+        out = []
+        for r in rows:
+            if event_ids is not None and r["event_id"] not in event_ids:
+                continue
+            opts = json.loads(r["options"])
+            o = opts[r["answer"]] if r["answer"] is not None and r["answer"] < len(opts) else {}
+            label = o.get("label", "")
+            if o.get("kind") == "typed":
+                label = f"You said \u201c{label}\u201d"
+            out.append({"id": r["id"], "event_id": r["event_id"], "label": label})
+        return out
+
+    def retract_answer(self, constraint_id: int) -> str | None:
+        """Take back one of the person's answers. Returns the event it was
+        about, or None if there is no such live answer. Only answers can be
+        taken back here: a fact stated in their own writing is changed by
+        writing, and the fragment log is append-only."""
+        r = self.db.execute(
+            "SELECT q.event_id, c.note FROM constraints c "
+            "JOIN questions q ON q.id = c.question_id "
+            "WHERE c.id = ? AND c.retracted = 0", (constraint_id,)).fetchone()
+        if r is None:
+            return None
+        self.db.execute("UPDATE constraints SET retracted = 1 WHERE id = ?",
+                        (constraint_id,))
+        # A typed answer also settled the event; without it the event is open
+        # to questions again.
+        if (r["note"] or "").startswith("user typed"):
+            self.db.execute("DELETE FROM skips WHERE event_id = ? AND kind = 'settled'",
+                            (r["event_id"],))
+        self.db.commit()
+        # The rest were proved consistent together, so a replay is safe. The
+        # solver snapshot's fingerprint no longer matches and is not used.
+        self.reload()
+        return r["event_id"]
+
     # ------------------------------------------------------------- questions
 
     def record_question(self, event_id: str, prompt: str, options: list) -> int:

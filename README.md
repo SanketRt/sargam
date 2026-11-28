@@ -249,6 +249,8 @@ is built to prevent.
 55. The lata memoir is never dated or ordered wrongly, before or after a
     simulated person answers every placement question.
 56. The year is asked where anchors are sparse, orderings where they are dense.
+57. A wrong answer can be taken back, offering only the ones in the way, and
+    nothing the person wrote can be.
 
 ## What a memoir costs
 
@@ -420,6 +422,15 @@ back to orderings. *Not
 sure* asks against a different anchor next time; *Skip this one* sets the
 event aside until *Ask again*. Both are stored in `skips`, so a reload does
 not bring the same question back.
+
+An answer can be taken back. A timeline event that was placed by answers
+opens to list them, each with *Take back*. When a new answer contradicts what
+is known, the question card lists the earlier answers that are in the way --
+only those whose removal alone would let the new one fit, worked out on a
+copy of the network -- so a mis-click years earlier is one click to undo.
+Taking back marks the constraint retracted and replays the rest, which were
+consistent together. Only answers can be taken back: what the person wrote is
+changed by writing, since the fragment log is append-only.
 
 **Manuscript:** *Read* shows chapters as the manuscript on disk has them,
 with removed sentences left out. *Review* shows the grounding marks, sources

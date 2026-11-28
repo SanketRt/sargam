@@ -663,6 +663,55 @@ def test_the_year_is_asked_only_where_ordering_cannot_place() -> None:
     print("ok  the year is asked where anchors are sparse, orderings where they are dense")
 
 
+def test_a_wrong_answer_can_be_taken_back() -> None:
+    from sargam import api
+    with tmp() as t:
+        t.seed()
+        st = t.st
+        ctx = api.Ctx(st, t.dir / "manuscript")
+        _land(st, "I was born in 1962.")
+        x = st.add_event("moving to the coast", from_fragment=st.add_fragment("x"))
+        born = next(e for e in st.tl.events.values() if "born" in e.summary)
+
+        wedding = next(e for e in st.tl.events.values() if e.summary == "my wedding")
+        # A sound answer, then a mis-click: "before I was born".
+        for anchor, label in ((wedding, "Before my wedding"), (born, "Before I was born")):
+            q = {"event_id": x.id, "prompt": "?", "choice": 0,
+                 "options": [{"kind": "before", "anchor_id": anchor.id, "label": label}]}
+            assert api.answer(ctx, q)["ok"], label
+            if anchor is wedding:
+                only_sound = st.tl.event_bounds(x.id)
+        r = api.place(ctx, {"event_id": x.id, "text": "1984"})
+        assert not r["ok"], "1984 should contradict 'before 1962'"
+        offered = [a["label"] for a in r["answers"]]
+        assert offered == ["Before I was born"], f"offered answers that are fine: {offered}"
+
+        assert api.retract(ctx, {"answer_id": r["answers"][0]["id"]})["ok"]
+        assert st.tl.event_bounds(x.id) == only_sound, \
+            "taking one answer back did not leave exactly the others"
+        assert api.place(ctx, {"event_id": x.id, "text": "1984"})["ok"]
+
+        # It stays taken back across a reload, and the typed answer is listed.
+        st.close()
+        t.st = st = S.Store(t.dir / "store.db")
+        ctx = api.Ctx(st, t.dir / "manuscript")
+        assert R.coarse_when(st.tl, x.id) == "1984", R.coarse_when(st.tl, x.id)
+        ev = next(e for e in api.snapshot(ctx)["events"] if e["id"] == x.id)
+        assert [a["label"] for a in ev["answers"]] == \
+            ["Before my wedding", "You said \u201c1984\u201d"], ev["answers"]
+
+        # Taking back a typed answer reopens the event to questions.
+        api.retract(ctx, {"answer_id": ev["answers"][-1]["id"]})
+        assert st.tl.slack(x.id) > 2 * YEAR and x.id not in st.skips()["settled"]
+
+        # What the person wrote is not an answer, and cannot be taken back.
+        stated = st.db.execute("SELECT id FROM constraints WHERE question_id IS NULL "
+                               "AND retracted = 0").fetchone()["id"]
+        assert not api.retract(ctx, {"answer_id": stated})["ok"]
+        assert not api.retract(ctx, {"answer_id": "nonsense"})["ok"]
+    print("ok  a wrong answer can be taken back, and nothing the person wrote can")
+
+
 if __name__ == "__main__":
     test_reload_is_the_same_network()
     test_old_database_migrates()
@@ -686,4 +735,5 @@ if __name__ == "__main__":
     test_not_sure_and_skip_move_on_and_are_remembered()
     test_the_lata_memoir_is_never_dated_or_ordered_wrongly()
     test_the_year_is_asked_only_where_ordering_cannot_place()
+    test_a_wrong_answer_can_be_taken_back()
     print("\nall pipeline properties hold")
