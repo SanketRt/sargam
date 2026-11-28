@@ -446,7 +446,7 @@ def me(request: Request) -> dict:
 
 @app.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
-    return HTMLResponse(api.page(BASE_PATH))
+    return HTMLResponse(api.page(BASE_PATH, invite_only=bool(ALLOWED)))
 
 
 @app.get("/privacy", response_class=HTMLResponse)

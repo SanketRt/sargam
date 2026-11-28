@@ -412,6 +412,15 @@ contract, and there is a test that says so.
 
 ## What the page shows
 
+**Signed out:** a landing page rather than the app -- what sargam does, the
+three steps, the example chapter, sign-in, and the privacy link. The app's
+controls are hidden, since every one of them would only fail. With
+`SARGAM_ALLOWED_EMAILS` set it says it is open to invited testers.
+
+**Adding a key** is explained where it is asked for: what changes with one,
+that Anthropic bills the person directly and *Model usage* shows the cost,
+that their memories then go to Anthropic's API, and where to make a key.
+
 **First visit:** a workspace with no memories in it shows what sargam does in
 three steps, starter prompts under the capture box, and an example chapter
 where the manuscript will be. Once memories are in but nothing is compiled,

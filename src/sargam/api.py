@@ -328,7 +328,7 @@ ROUTES = {"/api/answer": answer, "/api/entity": bind_entity,
 
 # ---------------------------------------------------------------------- page
 
-def page(base: str = "") -> str:
+def page(base: str = "", invite_only: bool = False) -> str:
     """The UI, told where it lives.
 
     Behind a reverse proxy the browser's URL keeps a prefix the app never
@@ -338,7 +338,8 @@ def page(base: str = "") -> str:
     first time it is proxied, which is the worst order to find out.
     """
     base = (base or "").rstrip("/")
-    inject = f'<script>window.__SARGAM_BASE__={json.dumps(base)};</script>'
+    inject = (f'<script>window.__SARGAM_BASE__={json.dumps(base)};'
+              f'window.__SARGAM_INVITE__={json.dumps(bool(invite_only))};</script>')
     return PAGE.replace("<script>", inject + "\n<script>", 1)
 
 
@@ -673,6 +674,9 @@ details[open] summary::before{transform:rotate(90deg)}
  border:1px solid var(--border-strong);border-radius:var(--radius-sm);
  background:var(--bg);color:var(--text);min-width:13rem;flex:1}
 .keybar input::placeholder{color:var(--faint)}
+.keybar-title{flex-basis:100%;font-weight:600;font-size:.88rem}
+.keybar-title small{font-weight:400;color:var(--faint);margin-left:.4rem}
+.keybar .note a{color:var(--text-soft);text-underline-offset:2px}
 .keybar .note{color:var(--muted);font-size:.78rem;flex-basis:100%;margin:0;
  line-height:1.55}
 
@@ -766,12 +770,19 @@ textarea#capture:disabled{opacity:.6}
 .example-label{margin-bottom:.9rem}
 .next-step{text-align:center;padding:1.6rem 1rem}
 .next-step p{color:var(--muted);font-size:.88rem;margin-bottom:1rem;line-height:1.6}
-.signin{text-align:center;padding:3rem 1rem;max-width:26rem;margin:0 auto}
-.signin h3{font-size:1.15rem;font-weight:600;margin-bottom:.6rem;letter-spacing:-.01em}
-.signin p{color:var(--muted);font-size:.9rem;margin-bottom:1.4rem;line-height:1.7}
+body.out main>div,body.out #recompile{display:none}
+.landing{grid-column:1/-1;max-width:46rem;margin:0 auto;width:100%}
+.landing-hero{text-align:center;padding:2.5rem 0 1.5rem}
+.landing-hero h1{font-size:2rem;font-weight:600;letter-spacing:-.025em;line-height:1.2;
+ margin-bottom:.9rem}
+.landing-hero .lead{color:var(--text-soft);font-size:1.02rem;line-height:1.7;
+ max-width:36rem;margin:0 auto 1.6rem}
+.landing-hero .fine{margin-top:1rem;font-size:.8rem;color:var(--muted)}
+.landing-hero .fine a{color:var(--muted);text-underline-offset:2px}
+.landing .steps{margin:0 0 1.25rem}
+.landing .card .reading p{color:var(--muted)}
+@media(max-width:860px){.landing-hero h1{font-size:1.6rem}.landing-hero{padding-top:1.5rem}}
 .err{color:var(--bad);font-size:.82rem;margin-bottom:1rem}
-.signin .fine{margin:1.2rem 0 0;font-size:.8rem}
-.signin .fine a{color:var(--muted);text-underline-offset:2px}
 #who{font-size:.8rem;color:var(--muted)}
 #toast{position:fixed;left:50%;transform:translateX(-50%) translateY(.5rem);
  bottom:calc(1.25rem + env(safe-area-inset-bottom,0px));background:var(--text);
@@ -798,7 +809,7 @@ textarea#capture:disabled{opacity:.6}
     <span class="stat" id="stats"></span>
     <span class="spacer"></span>
     <span id="who"></span>
-    <button class="btn btn-sm" onclick="compile()">
+    <button class="btn btn-sm" id="recompile" onclick="compile()">
       <svg class="icon"><use href="#i-refresh"/></svg>Recompile</button>
     <button class="icon-btn theme-toggle" id="theme" aria-label="Switch theme">
       <svg class="icon icon-moon"><use href="#i-moon"/></svg>
@@ -808,6 +819,7 @@ textarea#capture:disabled{opacity:.6}
 </header>
 
 <main>
+  <section class="landing" id="landing" hidden></section>
   <div class="side" style="min-width:0">
     <section class="card" id="progress-card" hidden>
       <div class="section-head"><svg class="icon"><use href="#i-chart"/></svg><h2>Your memoir so far</h2></div>
@@ -913,22 +925,25 @@ async function load(quiet){
 
 function signedOut(msg){
  msg=msg||'';
- document.getElementById('notice').innerHTML='';
- document.getElementById('stats').textContent='';
- document.getElementById('who').innerHTML='';
- document.getElementById('question').innerHTML='';
- document.getElementById('keybar').innerHTML='';
- document.getElementById('welcome').innerHTML='';
- document.getElementById('prompts').innerHTML='';
- document.getElementById('timeline').innerHTML='<p class="empty">\\u2014</p>';
- document.getElementById('paras').innerHTML=
-  `<div class="signin"><h3>Your memoir, in order</h3>
-   <p>Chat in, chronologically ordered book out. Sign in to keep your material
-   between visits. It stays yours, and you can export or delete all of it at
-   any time.</p>
+ // Signed out, the controls of the app do nothing but fail, so they go and a
+ // page that says what this is takes their place.
+ document.body.classList.add('out');
+ const land=document.getElementById('landing'); land.hidden=false;
+ land.innerHTML=`<div class="landing-hero"><h1>Tell your life in any order.</h1>
+   <p class="lead">Write down whatever you remember, as it comes back. sargam works out
+   when each thing happened, asks when it cannot tell, and gives it back as a book,
+   in order, with every sentence traced to your own words.</p>
    ${msg?`<p class="err">${esc(msg)}</p>`:''}
    <a class="btn btn-solid" href="${BASE}/auth/login">Continue with Google</a>
-   <p class="fine"><a href="${BASE}/privacy">What is kept, and where</a></p></div>`;
+   <p class="fine">${window.__SARGAM_INVITE__?'Open to invited testers for now. ':''}<a href="${BASE}/privacy">What is kept, and where</a></p></div>
+  <ol class="steps">
+   <li><b>Add memories</b>A sentence or a page, in any order. &ldquo;The summer before college&rdquo; is a date.</li>
+   <li><b>Answer a few questions</b>When something cannot be placed, or a name is unclear, you get a quick choice.</li>
+   <li><b>Read your book</b>Chapters in order. Export it, or delete everything, whenever you like.</li>
+  </ol>
+  <section class="card"><div class="example-label"><span class="tag">Example</span></div>
+   <div class="reading">`+EXAMPLE.map(([t,p],i)=>`<section class="chapter">
+   <h3>Chapter ${i+1} <small>${t}</small></h3><p>${p}</p></section>`).join('')+`</div></section>`;
 }
 
 function keyBar(){
@@ -938,11 +953,20 @@ function keyBar(){
    <span class="spacer"></span>
    <button class="btn btn-sm" onclick="clearKey()">Remove</button></div>`;
  return `<div class="keybar">
+   <span class="keybar-title">Read with Claude <small>optional</small></span>
+   <p class="note">Without a key, sargam reads your memories with simple rules: it
+   catches stated years and some relative dates, asks more questions, and writes
+   plain prose. With your own Anthropic key, Claude reads each memory closely,
+   so it should place more by itself and ask you less, and it writes the book
+   as real prose. You pay Anthropic directly for
+   what it uses, and <i>Model usage</i> shows the running cost. Your memories are
+   then sent to Anthropic&rsquo;s API (<a href="${BASE}/privacy">details</a>).
+   Make a key at <a href="https://console.anthropic.com/settings/keys" target="_blank"
+   rel="noopener">console.anthropic.com</a>.</p>
    <input id="apikey" type="password" autocomplete="off" placeholder="sk-ant-...">
    <button class="btn btn-sm btn-solid" onclick="saveKey()">Save key</button>
-   <p class="note">Stored encrypted and used only for your own compiles.
-   Without one sargam still solves your timeline and asks placement
-   questions; it just writes plainer prose.</p></div>`;
+   <p class="note">Stored encrypted, checked before it is saved, and used only for
+   your own memoir. Remove it any time.</p></div>`;
 }
 
 let VIEW='read';
