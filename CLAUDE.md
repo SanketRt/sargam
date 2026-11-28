@@ -139,6 +139,11 @@ dependency can survive every local check and every deploy until the moment
 credentials are set. `deploy/smoke.sh` boots the image with OAuth configured
 for exactly this reason. Run it before any deploy.
 
+**No semicolons in `schema.sql` comments.** Migration splits the file on
+`;` and runs each `CREATE` it finds missing, so a semicolon inside a comment
+cuts a statement in half -- and only on stores old enough to lack that table.
+`test_old_database_migrates` catches it.
+
 ## Conventions
 
 - **No development-history language anywhere** — no "weekend 3", no "not

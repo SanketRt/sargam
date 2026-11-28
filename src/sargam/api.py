@@ -57,9 +57,10 @@ def snapshot(ctx: Ctx) -> dict:
     st = ctx.store
     tl = st.tl
     events = []
+    settled = st.skips()["settled"]
     for ev in tl.order():
         lo, hi = tl.event_bounds(ev.id)
-        loose = bool(tl.slack(ev.id) > 2 * YEAR)
+        loose = bool(tl.slack(ev.id) > 2 * YEAR) and ev.id not in settled
         events.append({
             "id": ev.id,
             "summary": ev.summary,
@@ -100,6 +101,7 @@ def snapshot(ctx: Ctx) -> dict:
                 "prompt": pq.prompt,
                 "rationale": pq.rationale,
                 "guess": pq.guess,
+                "ages": A.birth(st) is not None,
                 "options": [{"kind": o.kind, "anchor_id": o.anchor_id,
                              "label": o.label} for o in pq.options],
             }
@@ -144,7 +146,8 @@ def progress(st, events: list[dict], paras: list[dict], pending: dict) -> dict:
         "verdicts": verdicts,
         "decades": [{"decade": d, "events": n} for d, n in decades.items()],
         "questions": {"answered": answered,
-                      "left": pending["placement"] + pending["entity"]},
+                      "left": pending["placement"] + pending["entity"],
+                      "skipped": pending["skipped"]},
     }
 
 
@@ -173,6 +176,31 @@ def answer(ctx: Ctx, body: dict) -> dict:
     if changed:
         st.mark_dirty({q.event_id})
     return {"ok": changed, "message": msg}
+
+
+def place(ctx: Ctx, body: dict) -> dict:
+    """A typed answer to a placement question: a year, a decade, an age."""
+    st = ctx.store
+    eid = body.get("event_id")
+    if eid not in st.tl.events:
+        return {"ok": False, "message": "that event is gone"}
+    ok, msg = A.place_typed(st, eid, str(body.get("text") or "")[:80])
+    if ok:
+        st.mark_dirty({eid})
+    return {"ok": ok, "message": msg}
+
+
+def skip(ctx: Ctx, body: dict) -> dict:
+    eid = body.get("event_id")
+    if eid not in ctx.store.tl.events:
+        return {"ok": False, "message": "that event is gone"}
+    A.skip(ctx.store, eid)
+    return {"ok": True, "message": "skipped"}
+
+
+def unskip(ctx: Ctx, body: dict) -> dict:
+    ctx.store.clear_skips()
+    return {"ok": True, "message": "skipped questions are back"}
 
 
 def bind_entity(ctx: Ctx, body: dict) -> dict:
@@ -244,7 +272,8 @@ def capture(ctx: Ctx, body: dict) -> dict:
 
 ROUTES = {"/api/answer": answer, "/api/entity": bind_entity,
           "/api/freeze": set_frozen, "/api/compile": compile_now,
-          "/api/add": capture}
+          "/api/add": capture, "/api/place": place, "/api/skip": skip,
+          "/api/unskip": unskip}
 
 
 # ---------------------------------------------------------------------- page
@@ -419,7 +448,21 @@ details[open] summary::before{transform:rotate(90deg)}
 .opt{display:flex;width:100%;text-align:left;margin-bottom:.45rem;
  justify-content:space-between}
 .opt:last-of-type{margin-bottom:0}
-.why{margin-top:.7rem;font-size:.78rem;color:var(--muted)}
+.why{font-size:.78rem;color:var(--muted)}
+.opt kbd{font:inherit;font-size:.68rem;color:var(--faint);border:1px solid var(--border);
+ border-radius:4px;padding:0 .3rem;margin-right:.55rem;font-variant-numeric:tabular-nums}
+.typed{display:flex;gap:.45rem;margin-top:.7rem}
+.typed input{flex:1;min-width:0;font:inherit;font-size:.85rem;padding:.42rem .7rem;
+ border:1px solid var(--border-strong);border-radius:var(--radius-sm);
+ background:var(--bg);color:var(--text)}
+.typed input::placeholder{color:var(--faint)}
+.q-foot{display:flex;justify-content:space-between;align-items:center;gap:.7rem;
+ margin-top:.75rem}
+.link{font:inherit;font-size:.78rem;color:var(--muted);background:none;border:0;
+ padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px;
+ white-space:nowrap}
+.link:hover{color:var(--text)}
+@media (hover:none) and (pointer:coarse){.opt kbd{display:none}}
 
 .keybar{background:var(--bg-elev);border:1px solid var(--border);
  border-radius:var(--radius);padding:.9rem 1.05rem;margin-bottom:1.25rem;
@@ -744,6 +787,8 @@ function drawProgress(){
  }
  if(nq) h+=meter('Questions answered',`<b>${q.answered} / ${nq}</b>`,
    seg('fill',q.answered,nq,'answered'));
+ if(q.skipped) h+=`<div class="legend">${plural(q.skipped,'question')} skipped
+   <button class="link" onclick="unskip()">Ask again</button></div>`;
  if(g.decades.length){
   const most=Math.max(...g.decades.map(d=>d.events));
   h+=`<div class="meter"><div class="meter-head"><span>Events by decade</span></div>
@@ -849,17 +894,33 @@ function drawQuestion(){
  const left=S.progress.questions.left;
  const head=`<div class="q-head"><span>${q.kind==='entity'?'Who is this?':'When was this?'}</span>
    <span>${plural(left,'question')} left</span></div>`;
+ const key=i=>i<9?`<kbd>${i+1}</kbd>`:'';
  if(q.kind==='placement'){
   qd.innerHTML=`<div class="q">${head}<p class="prompt">${esc(q.prompt)}</p>`
    +q.options.map((o,i)=>`<button class="btn opt" onclick="answer(${i})">
-     <span>${esc(o.label)}</span>${q.guess===i?'<span class="tag">likely</span>':''}</button>`).join('')
-   +(q.rationale?`<div class="why">${esc(q.rationale)}</div>`:'')+`</div>`;
+     <span>${key(i)}${esc(o.label)}</span>${q.guess===i?'<span class="tag">likely</span>':''}</button>`).join('')
+   +`<form class="typed" onsubmit="placeTyped(event)">
+     <input id="when" autocomplete="off" aria-label="Or type when"
+      placeholder="${q.ages?'Or type: 1985, the 1980s, age 12':'Or type: 1985, the 1980s'}">
+     <button class="btn btn-sm">Set</button></form>`
+   +`<div class="q-foot"><span class="why">${esc(q.rationale||'')}</span>
+     <button class="link" onclick="skipQ()">Skip this one</button></div></div>`;
  }else{
   qd.innerHTML=`<div class="q">${head}<p class="prompt">${esc(q.prompt)}</p>`
    +q.options.map((o,i)=>`<button class="btn opt" onclick="bind(${i})">
-     <span>${esc(o.label)}</span>${o.n_events?`<span class="tag">${o.n_events}</span>`:''}</button>`).join('')+`</div>`;
+     <span>${key(i)}${esc(o.label)}</span>${o.n_events?`<span class="tag">${o.n_events}</span>`:''}</button>`).join('')+`</div>`;
  }
 }
+document.addEventListener('keydown',e=>{
+ // Number keys answer the open question, unless someone is typing.
+ if(!S||!S.question||e.metaKey||e.ctrlKey||e.altKey) return;
+ const t=e.target.tagName;
+ if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT') return;
+ const i=Number(e.key)-1;
+ if(!(i>=0&&i<S.question.options.length)) return;
+ e.preventDefault();
+ (S.question.kind==='placement'?answer:bind)(i);
+});
 
 function chaptersOf(paras){
  const out=[];
@@ -935,6 +996,16 @@ async function capture(){
 async function answer(i){const q=S.question;
  const r=await post('/api/answer',{event_id:q.event_id,prompt:q.prompt,
   options:q.options,choice:i});toast(r.message||'recorded');await load(true);}
+async function placeTyped(ev){ev.preventDefault();
+ const el=document.getElementById('when'), text=(el.value||'').trim();
+ if(!text){el.focus();return;}
+ const r=await post('/api/place',{event_id:S.question.event_id,text:text});
+ toast(r.message); if(r.ok) await load(true); else el.focus();}
+async function skipQ(){
+ const r=await post('/api/skip',{event_id:S.question.event_id});
+ toast(r.message); await load(true);}
+async function unskip(){const r=await post('/api/unskip',{});
+ toast(r.message); await load(true);}
 async function bind(i){const q=S.question,o=q.options[i];
  let name=null;
  if(o.entity_id===null){name=prompt('Name?');if(!name)return;}

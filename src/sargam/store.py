@@ -382,6 +382,28 @@ class Store:
             (choice, now(), qid))
         self.db.commit()
 
+    def add_skip(self, event_id: str, kind: str = "skip",
+                 anchor_id: str | None = None) -> None:
+        self.db.execute("INSERT INTO skips (event_id, kind, anchor_id, at) "
+                        "VALUES (?,?,?,?)", (event_id, kind, anchor_id, now()))
+        self.db.commit()
+
+    def skips(self) -> dict:
+        """{"skip": {event}, "settled": {event}, "anchor": {event: {anchor}}}"""
+        out: dict = {"skip": set(), "settled": set(), "anchor": {}}
+        for r in self.db.execute("SELECT event_id, kind, anchor_id FROM skips"):
+            if r["kind"] == "anchor":
+                out["anchor"].setdefault(r["event_id"], set()).add(r["anchor_id"])
+            else:
+                out[r["kind"]].add(r["event_id"])
+        out["anchor"] = {k: frozenset(v) for k, v in out["anchor"].items()}
+        return out
+
+    def clear_skips(self) -> None:
+        """Ask again: drops skips and given-up anchors, never a settled answer."""
+        self.db.execute("DELETE FROM skips WHERE kind != 'settled'")
+        self.db.commit()
+
     # ------------------------------------------------------------ unresolved
 
     def add_unresolved(self, fragment_id: str, text: str,

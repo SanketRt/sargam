@@ -16,22 +16,83 @@ from __future__ import annotations
 
 from . import placement as P
 from . import entities as E
-from .timeline import INF, PROV_USER_PLACED, YEAR
+import datetime as _dt
+import re
+
+from .timeline import INF, PROV_USER_PLACED, YEAR, days
 
 
 def loosest(store, tolerance_days: float = 2 * YEAR) -> list[str]:
-    """Unplaced events, loosest first -- the ones where an answer buys most."""
-    evs = store.tl.unplaced(tolerance_days)
+    """Unplaced events, loosest first -- the ones where an answer buys most.
+    An event someone settled ("around 1990") is placed, however wide."""
+    settled = store.skips()["settled"]
+    evs = [ev for ev in store.tl.unplaced(tolerance_days) if ev.id not in settled]
     return [ev.id for ev in sorted(evs, key=lambda e: -store.tl.slack(e.id))]
 
 
 def next_placement(store, exclude: frozenset[str] = frozenset()):
-    """(event_id, Question) or None."""
+    """(event_id, Question) or None. Skipped events are passed over, and an
+    anchor someone was not sure about is not offered for that event again."""
+    sk = store.skips()
+    skipped, gave_up = sk["skip"], sk["anchor"]
     for eid in loosest(store):
-        q = P.next_question(store.tl, eid, exclude=exclude)
+        if eid in skipped:
+            continue
+        q = P.next_question(store.tl, eid,
+                            exclude=exclude | gave_up.get(eid, frozenset()))
         if q is not None:
             return eid, q
     return None
+
+
+def skip(store, event_id: str) -> None:
+    store.add_skip(event_id, "skip")
+
+
+_BORN = re.compile(r"\b(i was born|my birth)\b", re.I)
+
+
+def birth(store):
+    """The narrator's own birth, if it is placed: what an age is counted from."""
+    tl = store.tl
+    cands = [ev for ev in tl.events.values()
+             if _BORN.search(ev.summary or "") and tl.slack(ev.id) <= 2 * YEAR]
+    return min(cands, key=lambda ev: tl.slack(ev.id), default=None)
+
+
+def place_typed(store, event_id: str, text: str) -> tuple[bool, str]:
+    """Land a typed answer -- a year, a decade, or an age. The question is
+    recorded like any other, so it counts as answered and its constraint
+    carries the question's id."""
+    w = P.parse_when(text)
+    if w is None:
+        return False, "try a year (1985), a decade (the 1980s), or an age (12)"
+    kind, lo, hi = w
+    tl = store.tl
+    ev = tl.events[event_id]
+    if kind == "age":
+        b = birth(store)
+        if b is None:
+            return False, ("an age needs your birth year first: add a memory "
+                           "like \u201cI was born in 1962\u201d")
+        x, y = ev.s, b.s
+        # Whole days: 12 * YEAR falls a fraction short of twelve calendar
+        # years, which would print a birthday in 1962 as age 12 in 1973.
+        lo_d, hi_d = round(lo * YEAR), round(hi * YEAR) - 1
+    else:
+        x, y = ev.s, 0
+        lo_d, hi_d = days(_dt.date(int(lo), 1, 1)), days(_dt.date(int(hi), 1, 1)) - 1
+    qid = store.record_question(event_id, f"When was \u201c{ev.summary}\u201d?",
+                                [{"kind": "typed", "anchor": None, "label": text}])
+    store.record_answer(qid, 0)
+    ok, _ = store.assert_constraint(x, y, lo_d, hi_d, provenance=PROV_USER_PLACED,
+                                    question_id=qid, note=f"user typed: {text}")
+    if not ok:
+        return False, ("that contradicts what is already known; "
+                       "recorded as a conflict")
+    # As precise as they know it: stop asking, even when the window is wide.
+    store.add_skip(event_id, "settled")
+    return True, "placed"
 
 
 def apply_placement(store, q, choice: int,
@@ -40,7 +101,10 @@ def apply_placement(store, q, choice: int,
     opt = q.options[choice]
     tl = store.tl
     if opt.kind == P.UNSURE:
-        return False, "left floating"
+        # Not sure about this anchor: the next question tries another one.
+        anchor = next((o.anchor_id for o in q.options if o.anchor_id), None)
+        store.add_skip(q.event_id, "anchor", anchor)
+        return False, "asking against something else"
 
     a = tl.events[q.event_id]
     b = tl.events[opt.anchor_id]
@@ -66,8 +130,10 @@ def apply_placement(store, q, choice: int,
 
 
 def pending(store) -> dict:
+    loose, skipped = set(loosest(store)), store.skips()["skip"]
     return {
-        "placement": len(loosest(store)),
+        "placement": len(loose - skipped),
+        "skipped": len(loose & skipped),
         "entity": len(store.unresolved(kind="entity")),
         "time": len(store.unresolved(kind="time")),
         "conflicts": len(store.conflicts()),

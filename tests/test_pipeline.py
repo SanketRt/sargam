@@ -36,7 +36,7 @@ from sargam import ground as G
 from sargam import publish
 from sargam import render as R
 from sargam import store as S
-from sargam.timeline import INF, PROV_ABSOLUTE, PROV_STATED, YEAR, days
+from sargam.timeline import INF, PROV_ABSOLUTE, PROV_STATED, YEAR, as_date, days
 
 
 class tmp:
@@ -531,6 +531,79 @@ def test_first_visit_is_told_apart_from_an_empty_book() -> None:
     print("ok  a first visit is exactly a workspace with no memories in it")
 
 
+def test_a_typed_answer_lands_only_what_it_says() -> None:
+    from sargam import placement as P
+    cases = {"1985": ("year", 1985, 1986), "the 1980s": ("year", 1980, 1990),
+             "around 1985": ("year", 1983, 1988), "12": ("age", 12, 13),
+             "when I was about 12": ("age", 11, 14), "aged 7": ("age", 7, 8)}
+    for text, want in cases.items():
+        assert P.parse_when(text) == want, (text, P.parse_when(text))
+    for text in ("summer", "1985s", "300", "", "before the wedding"):
+        assert P.parse_when(text) is None, text
+
+    from sargam import api
+    with tmp() as t:
+        t.seed()
+        ctx = api.Ctx(t.st, t.dir / "manuscript")
+        _land(t.st, "There was a teacher, Mr Deshpande, who lent me books.")
+        _land(t.st, "A storm took the roof off the shed.")
+        loose = [e["id"] for e in api.snapshot(ctx)["events"] if e["loose"]]
+        a, b = loose[:2]
+        n = len(t.st.tl.constraints)
+        r = api.place(ctx, {"event_id": a, "text": "sometime in summer"})
+        assert not r["ok"] and len(t.st.tl.constraints) == n, \
+            "an unreadable answer landed a constraint"
+        r = api.place(ctx, {"event_id": a, "text": "age 12"})
+        assert not r["ok"] and len(t.st.tl.constraints) == n, \
+            "an age landed with no birth to count from"
+
+        assert api.place(ctx, {"event_id": a, "text": "the 1970s"})["ok"]
+        lo, hi = t.st.tl.event_bounds(a)
+        assert as_date(lo).year >= 1970 and as_date(hi).year <= 1979, (lo, hi)
+        snap = api.snapshot(ctx)
+        ev = next(e for e in snap["events"] if e["id"] == a)
+        assert not ev["loose"] and ev["decade"] == 1970, ev
+        assert not (snap["question"] and snap["question"].get("event_id") == a), \
+            "a decade answer was asked about again"
+
+        _land(t.st, "I was born in 1962.")
+        assert api.place(ctx, {"event_id": b, "text": "age 12"})["ok"]
+        assert R.coarse_when(t.st.tl, b) == "1974-1975", R.coarse_when(t.st.tl, b)
+    print("ok  a typed year, decade or age lands exactly that, and nothing else does")
+
+
+def test_not_sure_and_skip_move_on_and_are_remembered() -> None:
+    from sargam import api
+    with tmp() as t:
+        t.seed()
+        for s in ("There was a teacher, Mr Deshpande, who lent me books.",
+                  "A storm took the roof off the shed.",
+                  "We bought a radio that never worked."):
+            _land(t.st, s)
+        ctx = api.Ctx(t.st, t.dir / "manuscript")
+        key = lambda q: (q["event_id"], q["options"][0]["anchor_id"])
+        q = api.snapshot(ctx)["question"]
+        assert q and q["kind"] == "placement", q
+        unsure = next(i for i, o in enumerate(q["options"]) if o["kind"] == "unsure")
+        api.answer(ctx, {**q, "choice": unsure})
+        q2 = api.snapshot(ctx)["question"]
+        assert q2 is None or key(q2) != key(q), "not sure asked the same thing again"
+
+        left = api.snapshot(ctx)["progress"]["questions"]["left"]
+        skipped = q2["event_id"]
+        api.skip(ctx, {"event_id": skipped})
+        t.st.close()
+        t.st = S.Store(t.dir / "store.db")
+        ctx = api.Ctx(t.st, t.dir / "manuscript")
+        g = api.snapshot(ctx)["progress"]["questions"]
+        assert g["skipped"] == 1 and g["left"] == left - 1, g
+        q3 = api.snapshot(ctx)["question"]
+        assert q3 is None or q3["event_id"] != skipped, "a skip did not survive a reload"
+        api.unskip(ctx, {})
+        assert api.snapshot(ctx)["progress"]["questions"]["skipped"] == 0
+    print("ok  not sure tries another anchor, and a skip holds across reloads until undone")
+
+
 if __name__ == "__main__":
     test_reload_is_the_same_network()
     test_old_database_migrates()
@@ -550,4 +623,6 @@ if __name__ == "__main__":
     test_usage_is_kept_per_stage_and_survives_failure()
     test_progress_counts_everything_once()
     test_first_visit_is_told_apart_from_an_empty_book()
+    test_a_typed_answer_lands_only_what_it_says()
+    test_not_sure_and_skip_move_on_and_are_remembered()
     print("\nall pipeline properties hold")

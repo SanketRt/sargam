@@ -367,6 +367,16 @@ useful thing the chart can show them.
 yet fold into *To place*, so twenty undated sentences do not bury the dated
 ones.
 
+**Questions:** a placement question can be answered by choosing an ordering
+(keys 1-4 pick an option), or by typing a year, a decade, "around 1985", or
+an age. An age counts from the narrator's own birth ("I was born ...") once
+that is placed; without it the answer is refused rather than guessed. A typed
+answer is taken as being as precise as the person knows it, so the event
+counts as placed and is not asked about again, however wide the window. *Not
+sure* asks against a different anchor next time; *Skip this one* sets the
+event aside until *Ask again*. Both are stored in `skips`, so a reload does
+not bring the same question back.
+
 **Manuscript:** *Read* shows chapters as the manuscript on disk has them,
 with removed sentences left out. *Review* shows the grounding marks, sources
 and freeze controls. The choice is per viewer, kept in `localStorage`.

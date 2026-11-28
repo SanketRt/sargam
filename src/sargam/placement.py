@@ -10,6 +10,7 @@ questions logarithmic in the number of anchors rather than linear.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 from .timeline import PROV_USER_PLACED, YEAR, Event, Timeline, as_date
@@ -139,6 +140,43 @@ def apply_answer(tl: Timeline, q: Question, choice: int, source: str = "") -> bo
     else:
         return False
     return True
+
+
+_ABOUT = r"(?:about|around|roughly|maybe|c\.?|ca\.?|~)?\s*"
+_YEAR_RE = re.compile(r"^" + _ABOUT + r"(?:the\s+)?(\d{4})(s)?$")
+_AGE_RE = re.compile(r"^(?:when\s+i\s+was\s+|at\s+)?" + _ABOUT
+                     + r"(?:age\s+|aged\s+)?(\d{1,3})(?:\s*(?:years?\s+old|yo))?$")
+
+
+def parse_when(text: str) -> tuple[str, float, float] | None:
+    """A typed answer to "when was this?", as ("year", lo, hi) in calendar
+    years or ("age", lo, hi) in years since birth, hi exclusive. None when it
+    reads as neither: a guess at an unreadable answer would land a false fact
+    the solver then treats as the person's own word.
+
+        1985 | around 1985 | the 1980s | 12 | age 12 | about 12 | when I was 12
+    """
+    t = " ".join(text.lower().replace(",", " ").split())
+    if not t:
+        return None
+    about = bool(re.search(r"\b(about|around|roughly|maybe)\b|^(c\.|ca\.|~)", t))
+    m = _YEAR_RE.match(t)
+    if m:
+        y = int(m.group(1))
+        if not 1000 <= y <= 2200:
+            return None
+        if m.group(2):
+            if y % 10:
+                return None
+            return "year", y, y + 10
+        return ("year", y - 2, y + 3) if about else ("year", y, y + 1)
+    m = _AGE_RE.match(t)
+    if m:
+        n = int(m.group(1))
+        if n > 120:
+            return None
+        return ("age", max(0, n - 1), n + 2) if about else ("age", n, n + 1)
+    return None
 
 
 def question_budget(n_anchors: int) -> int:

@@ -171,3 +171,19 @@ CREATE TABLE usage (
   cache_write INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX usage_at ON usage(at);
+
+-- What a person has said about a placement question other than an ordering.
+--   skip    leave this event alone
+--   anchor  not sure how it relates to anchor_id, so ask against another
+--   settled they gave it as precisely as they know ("around 1990"), so it is
+--           placed for every purpose even when the window is wide
+-- Kept rather than inferred from `questions`: a skip that is not remembered
+-- is asked again on the very next page load.
+CREATE TABLE skips (
+  id        INTEGER PRIMARY KEY,
+  event_id  TEXT NOT NULL REFERENCES events(id),
+  kind      TEXT NOT NULL,
+  anchor_id TEXT,
+  at        TEXT NOT NULL
+);
+CREATE INDEX skips_event ON skips(event_id);
