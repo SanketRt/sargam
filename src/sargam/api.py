@@ -22,9 +22,10 @@ from dataclasses import dataclass
 from . import ask as A
 from . import entities as E
 from . import ground as G
+from . import meter
 from . import publish
 from . import render as R
-from .timeline import YEAR, fmt
+from .timeline import YEAR, as_date, fmt
 
 
 @dataclass
@@ -58,13 +59,15 @@ def snapshot(ctx: Ctx) -> dict:
     events = []
     for ev in tl.order():
         lo, hi = tl.event_bounds(ev.id)
+        loose = bool(tl.slack(ev.id) > 2 * YEAR)
         events.append({
             "id": ev.id,
             "summary": ev.summary,
             "when": fmt(lo, hi),
             "year": R.coarse_when(tl, ev.id),
             # bool(): numpy comparisons yield numpy.bool_, which json refuses.
-            "loose": bool(tl.slack(ev.id) > 2 * YEAR),
+            "loose": loose,
+            "decade": None if loose else as_date((lo + hi) / 2).year // 10 * 10,
             "entities": sorted(ev.entities),
         })
 
@@ -101,14 +104,56 @@ def snapshot(ctx: Ctx) -> dict:
                              "label": o.label} for o in pq.options],
             }
 
+    pending = A.pending(st)
     return {
         "events": events,
         "paragraphs": paras,
         "question": q,
-        "pending": A.pending(st),
+        "pending": pending,
+        "progress": progress(st, events, paras, pending),
+        "usage": usage(st),
         "conflicts": [dict(r) for r in st.conflicts()],
         "counts": G.report(st)["counts"],
     }
+
+
+def progress(st, events: list[dict], paras: list[dict], pending: dict) -> dict:
+    """How far along the memoir is, in the terms a person cares about: how
+    much of what they said has a place in time, how much of the prose is
+    checked against their words, and which decades are still thin."""
+    verdicts = {"supported": 0, "inferred": 0, "unsupported": 0, "unchecked": 0}
+    for pa in paras:
+        for sen in pa["sentences"]:
+            verdicts[sen["verdict"]] = verdicts.get(sen["verdict"], 0) + 1
+    decades: dict[int, int] = {}
+    for e in events:
+        if e["decade"] is not None:
+            decades[e["decade"]] = decades.get(e["decade"], 0) + 1
+    if decades:
+        # Every decade in the span, empty ones included: a gap is the point.
+        decades = {d: decades.get(d, 0)
+                   for d in range(min(decades), max(decades) + 10, 10)}
+    answered = st.db.execute(
+        "SELECT (SELECT COUNT(*) FROM questions WHERE answer IS NOT NULL)"
+        " + (SELECT COUNT(*) FROM unresolved WHERE kind = 'entity'"
+        "    AND settled = 1)").fetchone()[0]
+    return {
+        "fragments": len(st.fragments()),
+        "events": len(events),
+        "placed": sum(not e["loose"] for e in events),
+        "verdicts": verdicts,
+        "decades": [{"decade": d, "events": n} for d, n in decades.items()],
+        "questions": {"answered": answered,
+                      "left": pending["placement"] + pending["entity"]},
+    }
+
+
+def usage(st) -> dict:
+    """Model spend for this workspace: this calendar month and all time."""
+    from .store import now
+    month = now()[:7] + "-01"
+    return {"month": meter.totals(st.usage(since=month)).get("all"),
+            "all": meter.totals(st.usage())}
 
 
 # ------------------------------------------------------------------- actions
@@ -143,8 +188,9 @@ def set_frozen(ctx: Ctx, body: dict) -> dict:
 
 def compile_now(ctx: Ctx, body: dict) -> dict:
     st = ctx.store
-    book = R.compile_book(st, style=body.get("style", "plain"),
-                          api_key=ctx.api_key)
+    with meter.metered(st):
+        book = R.compile_book(st, style=body.get("style", "plain"),
+                              api_key=ctx.api_key)
     rep = publish.write(st, book, ctx.manuscript)
     sha = publish.commit(rep["repo"], f"compile: {book['rendered']} rendered")
     st.record_compile(sha, book["rendered"], book["cached"], book["flagged"])
@@ -174,8 +220,10 @@ def capture(ctx: Ctx, body: dict) -> dict:
 
     fid = st.add_fragment(text)
     try:
-        out = extract.extract(text, {e.id: e.summary for e in st.tl.events.values()},
-                              api_key=ctx.api_key)
+        with meter.metered(st):
+            out = extract.extract(
+                text, {e.id: e.summary for e in st.tl.events.values()},
+                api_key=ctx.api_key)
     except Exception as exc:
         return {"ok": True, "fragment": fid, "events": 0, "landed": 0,
                 "message": f"saved, but extraction failed ({type(exc).__name__}). "
@@ -316,7 +364,8 @@ img,svg{display:block;max-width:100%}
 main{max-width:var(--maxw);margin:0 auto;padding:1.5rem;
  display:grid;grid-template-columns:minmax(230px,.85fr) minmax(0,2fr);
  gap:1.25rem;align-items:start}
-@media(max-width:860px){main{grid-template-columns:1fr;padding:1.25rem 1rem}}
+@media(max-width:860px){main{grid-template-columns:1fr;padding:1.25rem 1rem}
+ .side{order:2}}
 
 .card{background:var(--bg-elev);border:1px solid var(--border);
  border-radius:var(--radius);padding:1.15rem;box-shadow:var(--shadow);min-width:0}
@@ -399,6 +448,58 @@ textarea#capture:disabled{opacity:.6}
 .notice .close{margin-left:auto;cursor:pointer;color:var(--muted);
  background:none;border:0;font:inherit;font-size:1.1rem;line-height:1;padding:0}
 .empty{color:var(--muted);font-size:.85rem}
+
+.meter+.meter,.legend+.meter{margin-top:.95rem}
+.meter-head{display:flex;justify-content:space-between;align-items:baseline;
+ font-size:.82rem;color:var(--text-soft);margin-bottom:.35rem;gap:.5rem}
+.meter-head b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.track{display:flex;height:6px;border-radius:var(--radius-pill);
+ background:var(--bg-soft);overflow:hidden;border:1px solid var(--border)}
+.track span{display:block;height:100%}
+.fill{background:var(--text-soft)}
+.v-supported{background:var(--ok)} .v-inferred{background:var(--warn)}
+.v-unsupported{background:var(--bad)} .v-unchecked{background:var(--border-strong)}
+.st-extract{background:var(--text)} .st-render{background:var(--muted)}
+.st-ground{background:var(--faint)}
+.legend{display:flex;gap:.2rem .8rem;flex-wrap:wrap;margin-top:.45rem;font-size:.74rem;
+ color:var(--muted)}
+.legend i{display:inline-block;width:7px;height:7px;border-radius:2px;
+ margin-right:.35rem;vertical-align:.05rem}
+.decades{display:flex;align-items:flex-end;gap:4px;height:54px;margin-top:.3rem}
+.decades div{flex:1;display:flex;flex-direction:column;align-items:center;
+ justify-content:flex-end;height:100%;min-width:0}
+.decades .bar-v{width:100%;background:var(--text-soft);border-radius:3px 3px 0 0;
+ min-height:2px}
+.decades .bar-v.zero{background:var(--border-strong)}
+.decades small{font-size:.66rem;color:var(--faint);margin-top:.25rem;
+ font-variant-numeric:tabular-nums}
+.big{font-size:1.35rem;font-weight:600;letter-spacing:-.01em;
+ font-variant-numeric:tabular-nums}
+.sub{font-size:.78rem;color:var(--muted)}
+
+.decade-head{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;
+ color:var(--faint);margin:.9rem 0 .15rem;font-weight:600}
+.decade-head:first-child{margin-top:0}
+.to-place{margin-top:.9rem;border-top:1px solid var(--border);padding-top:.6rem}
+.to-place summary{font-size:.8rem;color:var(--warn)}
+.q-head{display:flex;justify-content:space-between;align-items:center;
+ margin-bottom:.6rem;font-size:.72rem;letter-spacing:.08em;
+ text-transform:uppercase;color:var(--muted);font-weight:600}
+
+.seg{display:inline-flex;border:1px solid var(--border-strong);
+ border-radius:var(--radius-sm);overflow:hidden;margin-left:auto}
+.seg button{font:inherit;font-size:.76rem;padding:.28rem .7rem;border:0;
+ background:var(--bg-elev);color:var(--muted);cursor:pointer}
+.seg button+button{border-left:1px solid var(--border-strong)}
+.seg button[aria-pressed="true"]{background:var(--text);color:var(--bg)}
+.chapter{margin-top:1.6rem}
+.chapter:first-child{margin-top:.2rem}
+.chapter h3{font-size:1.05rem;font-weight:600;letter-spacing:-.01em;
+ margin-bottom:.7rem;display:flex;align-items:baseline;gap:.6rem}
+.chapter h3 small{font-size:.74rem;font-weight:400;color:var(--faint)}
+.reading p{color:var(--text-soft);line-height:1.85;margin-bottom:1rem;
+ font-size:1.02rem;max-width:40rem}
+.reading p:last-child{margin-bottom:0}
 .signin{text-align:center;padding:3rem 1rem;max-width:26rem;margin:0 auto}
 .signin h3{font-size:1.15rem;font-weight:600;margin-bottom:.6rem;letter-spacing:-.01em}
 .signin p{color:var(--muted);font-size:.9rem;margin-bottom:1.4rem;line-height:1.7}
@@ -418,6 +519,8 @@ textarea#capture:disabled{opacity:.6}
  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
  <symbol id="i-book-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
  <symbol id="i-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+ <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16v-3"/><path d="M12 16V8"/><path d="M17 16v-6"/></symbol>
+ <symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
 </svg>
 
@@ -437,10 +540,20 @@ textarea#capture:disabled{opacity:.6}
 </header>
 
 <main>
-  <section class="card">
-    <div class="section-head"><svg class="icon"><use href="#i-clock"/></svg><h2>Timeline</h2></div>
-    <div id="timeline"></div>
-  </section>
+  <div class="side" style="min-width:0">
+    <section class="card" id="progress-card" hidden>
+      <div class="section-head"><svg class="icon"><use href="#i-chart"/></svg><h2>Your memoir so far</h2></div>
+      <div id="progress"></div>
+    </section>
+    <section class="card">
+      <div class="section-head"><svg class="icon"><use href="#i-clock"/></svg><h2>Timeline</h2></div>
+      <div id="timeline"></div>
+    </section>
+    <section class="card" id="usage-card" hidden>
+      <div class="section-head"><svg class="icon"><use href="#i-gauge"/></svg><h2>Model usage</h2></div>
+      <div id="usage"></div>
+    </section>
+  </div>
   <div style="min-width:0">
     <div id="notice"></div>
     <section class="card" style="margin-bottom:1.25rem">
@@ -456,7 +569,11 @@ textarea#capture:disabled{opacity:.6}
     <div id="keybar"></div>
     <div id="question"></div>
     <section class="card">
-      <div class="section-head"><svg class="icon"><use href="#i-book-open"/></svg><h2>Manuscript</h2></div>
+      <div class="section-head"><svg class="icon"><use href="#i-book-open"/></svg><h2>Manuscript</h2>
+        <span class="seg" role="group" aria-label="Manuscript view">
+          <button id="view-read" onclick="setView('read')">Read</button>
+          <button id="view-review" onclick="setView('review')">Review</button>
+        </span></div>
       <div id="paras"></div>
     </section>
     <div id="account"></div>
@@ -554,54 +671,157 @@ function keyBar(){
    questions; it just writes plainer prose.</p></div>`;
 }
 
+let VIEW='read';
+try{VIEW=localStorage.getItem('sargam-view')||'read';}catch(e){}
+function setView(v){VIEW=v;try{localStorage.setItem('sargam-view',v);}catch(e){}
+ if(S) drawManuscript();}
+const pct=(a,b)=>b?Math.round(100*a/b):0;
+const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+
 function draw(){
  const p=S.pending,c=S.counts;
  document.getElementById('stats').innerHTML=
   `<b>${S.events.length}</b> events &middot; <b>${S.paragraphs.length}</b> paragraphs`
-  +(p.placement?` &middot; <b>${p.placement}</b> unplaced`:'')
   +(p.flagged?` &middot; <b>${p.flagged}</b> flagged`:'')
   +(c.unsupported?` &middot; <b style="color:var(--bad)">${c.unsupported}</b> unsupported`:'');
  document.getElementById('who').innerHTML=(ME&&ME.signed_in&&!ME.single_user)
   ?`${esc(ME.email||ME.name||'')} &nbsp;<a href="${BASE}/auth/logout">Sign out</a>`:'';
+ drawProgress(); drawTimeline(); drawUsage(); drawQuestion(); drawManuscript();
+ document.getElementById('keybar').innerHTML=keyBar();
+ document.getElementById('account').innerHTML=accountBar();
+}
 
- document.getElementById('timeline').innerHTML=S.events.length?S.events.map(e=>
-  `<div class="ev ${e.loose?'loose':''}"><span class="yr">${esc(e.year)}</span>
-   <span class="ev-sum">${esc(e.summary)}</span></div>`).join(''):
-  '<p class="empty">Nothing yet. Capture something with <code>sargam add</code>.</p>';
+function meter(label,value,bar){
+ return `<div class="meter"><div class="meter-head"><span>${label}</span>${value}</div>
+  <div class="track">${bar}</div></div>`;}
+function seg(cls,n,total,title){
+ return n?`<span class="${cls}" style="width:${100*n/total}%" title="${esc(title)}"></span>`:'';}
 
+function drawProgress(){
+ const g=S.progress, card=document.getElementById('progress-card');
+ card.hidden=!g.events;
+ if(!g.events) return;
+ const v=g.verdicts, nv=v.supported+v.inferred+v.unsupported+v.unchecked;
+ const q=g.questions, nq=q.answered+q.left;
+ let h=`<div class="meter"><div class="big">${pct(g.placed,g.events)}%</div>
+   <div class="sub">of ${plural(g.events,'event')} placed in time, from ${g.fragments} ${g.fragments===1?'memory':'memories'}</div></div>`;
+ h+=meter('Placed in time',`<b>${g.placed} / ${g.events}</b>`,
+   seg('fill',g.placed,g.events,'placed'));
+ if(nv){
+  h+=meter('Prose backed by your words',`<b>${pct(v.supported,nv)}%</b>`,
+    ['supported','inferred','unsupported','unchecked'].map(k=>
+     seg('v-'+k,v[k],nv,`${k}: ${v[k]}`)).join(''));
+  h+=`<div class="legend">`+[['supported','backed'],['inferred','inferred'],
+    ['unsupported','removed'],['unchecked','unchecked']].filter(([k])=>v[k]).map(([k,l])=>
+    `<span><i class="v-${k}"></i>${l} ${pct(v[k],nv)}%</span>`).join('')+`</div>`;
+ }
+ if(nq) h+=meter('Questions answered',`<b>${q.answered} / ${nq}</b>`,
+   seg('fill',q.answered,nq,'answered'));
+ if(g.decades.length){
+  const most=Math.max(...g.decades.map(d=>d.events));
+  h+=`<div class="meter"><div class="meter-head"><span>Events by decade</span></div>
+   <div class="decades">`+g.decades.map(d=>`<div title="${d.decade}s: ${plural(d.events,'event')}">
+    <span class="bar-v ${d.events?'':'zero'}" style="height:${d.events?Math.max(8,100*d.events/most):4}%"></span>
+    <small>&rsquo;${String(d.decade).slice(2)}</small></div>`).join('')+`</div></div>`;
+ }
+ document.getElementById('progress').innerHTML=h;
+}
+
+function drawTimeline(){
+ const el=document.getElementById('timeline');
+ if(!S.events.length){el.innerHTML='<p class="empty">Nothing yet. Add a memory to start.</p>';return;}
+ const row=e=>`<div class="ev ${e.loose?'loose':''}"><span class="yr">${esc(e.year)}</span>
+   <span class="ev-sum">${esc(e.summary)}</span></div>`;
+ const placed=S.events.filter(e=>!e.loose), loose=S.events.filter(e=>e.loose);
+ let h='', last=null;
+ for(const e of placed){
+  if(e.decade!==last){h+=`<div class="decade-head">${e.decade}s</div>`;last=e.decade;}
+  h+=row(e);
+ }
+ if(!placed.length) h+='<p class="empty">Nothing has a date yet. Answer a question, or mention a year.</p>';
+ if(loose.length) h+=`<details class="to-place"${placed.length?'':' open'}>
+   <summary>To place (${loose.length})</summary>${loose.map(row).join('')}</details>`;
+ el.innerHTML=h;
+}
+
+function drawUsage(){
+ const u=S.usage, all=u.all.all, card=document.getElementById('usage-card');
+ card.hidden=!all&&!(ME&&ME.can_store_keys);
+ if(card.hidden) return;
+ if(!all){document.getElementById('usage').innerHTML=`<p class="empty">No model calls yet.
+   ${ME&&ME.has_key?'':'Without a key, sargam runs entirely offline and costs nothing.'}</p>`;return;}
+ const money=d=>d==null?'':`$${d<0.01?d.toFixed(4):d.toFixed(2)}`;
+ const tok=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'k':String(n);
+ const cost=t=>money(t.dollars)||tok(t.input+t.output)+' tokens';
+ const m=u.month;
+ const stages=['extract','render','ground'].filter(k=>u.all[k]);
+ const tot=stages.reduce((a,k)=>a+u.all[k].input+u.all[k].output,0);
+ const label={extract:'Reading memories',render:'Writing prose',ground:'Checking prose'};
+ let h=`<div class="meter"><div class="big">${m?cost(m):'$0'}</div>
+   <div class="sub">this month${m?`, ${plural(m.calls,'call')}`:''} &middot; ${cost(all)} all time</div></div>`;
+ h+=meter('Where it went',`<b>${tok(tot)} tokens</b>`,
+   stages.map(k=>seg('st-'+k,u.all[k].input+u.all[k].output,tot,label[k])).join(''));
+ h+=`<div class="legend">`+stages.map(k=>{const t=u.all[k];
+   return `<span title="${plural(t.calls,'call')}, ${tok(t.input)} in, ${tok(t.output)} out"><i class="st-${k}"></i>${label[k]} ${pct(t.input+t.output,tot)}%</span>`;}).join('')+`</div>`;
+ document.getElementById('usage').innerHTML=h;
+}
+
+function drawQuestion(){
  const q=S.question,qd=document.getElementById('question');
- if(!q){qd.innerHTML='';}
- else if(q.kind==='placement'){
-  qd.innerHTML=`<div class="q"><p class="prompt">${esc(q.prompt)}</p>`
+ if(!q){qd.innerHTML='';return;}
+ const left=S.progress.questions.left;
+ const head=`<div class="q-head"><span>${q.kind==='entity'?'Who is this?':'When was this?'}</span>
+   <span>${plural(left,'question')} left</span></div>`;
+ if(q.kind==='placement'){
+  qd.innerHTML=`<div class="q">${head}<p class="prompt">${esc(q.prompt)}</p>`
    +q.options.map((o,i)=>`<button class="btn opt" onclick="answer(${i})">
      <span>${esc(o.label)}</span>${q.guess===i?'<span class="tag">likely</span>':''}</button>`).join('')
    +(q.rationale?`<div class="why">${esc(q.rationale)}</div>`:'')+`</div>`;
  }else{
-  qd.innerHTML=`<div class="q"><p class="prompt">${esc(q.prompt)}</p>`
+  qd.innerHTML=`<div class="q">${head}<p class="prompt">${esc(q.prompt)}</p>`
    +q.options.map((o,i)=>`<button class="btn opt" onclick="bind(${i})">
      <span>${esc(o.label)}</span>${o.n_events?`<span class="tag">${o.n_events}</span>`:''}</button>`).join('')+`</div>`;
  }
+}
 
- document.getElementById('keybar').innerHTML=keyBar();
- document.getElementById('account').innerHTML=accountBar();
-
- document.getElementById('paras').innerHTML=S.paragraphs.length?S.paragraphs.map(pa=>{
+function chaptersOf(paras){
+ const out=[];
+ for(const pa of paras){
+  const last=out[out.length-1];
+  if(last&&last.title===pa.chapter) last.paras.push(pa);
+  else out.push({title:pa.chapter,paras:[pa]});
+ }
+ return out;
+}
+function drawManuscript(){
+ document.getElementById('view-read').setAttribute('aria-pressed',VIEW==='read');
+ document.getElementById('view-review').setAttribute('aria-pressed',VIEW==='review');
+ const el=document.getElementById('paras');
+ if(!S.paragraphs.length){el.innerHTML='<p class="empty">Nothing compiled yet. Press Recompile.</p>';return;}
+ const chs=chaptersOf(S.paragraphs);
+ const head=(ch,i)=>`<h3>Chapter ${i+1} <small>${esc(ch.title)}</small></h3>`;
+ if(VIEW==='read'){
+  // What the manuscript on disk says: removed sentences are left out there too.
+  el.innerHTML=`<div class="reading">`+chs.map((ch,i)=>`<section class="chapter">${head(ch,i)}`
+   +ch.paras.map(pa=>`<p>${esc(pa.sentences.filter(s=>s.verdict!=='unsupported')
+     .map(s=>s.text).join(' '))}</p>`).join('')+`</section>`).join('')+`</div>`;
+  return;
+ }
+ el.innerHTML=chs.map((ch,i)=>`<section class="chapter">${head(ch,i)}`
+  +ch.paras.map(pa=>{
   const body=pa.sentences.map(s=>
-    `<span class="s-${s.verdict}" title="${esc(s.verdict)}${s.evidence.length?' \\u2190 '+esc(s.evidence.join(', ')):''}">${esc(s.text)}</span>`).join(' ');
+    `<span class="s-${s.verdict}" title="${esc(s.verdict)}${s.evidence.length?' &larr; '+esc(s.evidence.join(', ')):''}">${esc(s.text)}</span>`).join(' ');
   const srcs=Object.entries(pa.sources).map(([k,v])=>
     `<div class="src"><b>${esc(k)}</b><br>${esc(v)}</div>`).join('');
   return `<div class="para ${pa.frozen?'frozen':''}">
-   <div class="chap"><span>${esc(pa.chapter)}</span>
-    ${pa.frozen?'<span class="tag">frozen</span>':''}
-    ${pa.frozen&&pa.dirty?'<span class="tag w">sources changed</span>':''}</div>
+   ${pa.frozen?`<div class="chap"><span class="tag">frozen</span>${pa.dirty?'<span class="tag w">sources changed</span>':''}</div>`:''}
    <div class="prose">${body}</div>
    <div class="meta">
      <button class="btn btn-sm" onclick="freeze('${pa.id}',${!pa.frozen})">${pa.frozen?'Unfreeze':'Freeze'}</button>
-     <span>${pa.derived_from.length} event${pa.derived_from.length===1?'':'s'}</span>
+     <span>${plural(pa.derived_from.length,'event')}</span>
    </div>
    <details><summary>Sources</summary>${srcs||'<p class="empty">none</p>'}</details>
-  </div>`;}).join(''):
-  '<p class="empty">Nothing compiled yet. Press Recompile.</p>';
+  </div>`;}).join('')+`</section>`).join('');
 }
 
 function accountBar(){

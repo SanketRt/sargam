@@ -29,26 +29,6 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-# Dollars per million tokens: input, output, cache read. Cache writes bill at
-# 1.25x input. Copied from Anthropic's price list on 2026-11-27; re-check it
-# before trusting a figure for a pricing decision.
-PRICES = {
-    "claude-opus-5":     (5.00, 25.00, 0.50),
-    "claude-opus-5-5":   (4.00, 20.00, 0.20),
-    "claude-sonnet-5-5": (2.00, 10.00, 0.10),
-    "claude-haiku-5-5":  (0.10, 0.50, 0.01),
-}
-
-
-def dollars(t: dict, model: str) -> float | None:
-    p = PRICES.get(model)
-    if p is None:
-        return None
-    i, o, r = p
-    return (t["input"] * i + t["output"] * o + t["cache_read"] * r
-            + t["cache_write"] * i * 1.25) / 1e6
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--corpus", default="lata")
@@ -117,7 +97,7 @@ def main() -> int:
             t = tot.get(stage)
             if not t:
                 continue
-            d = dollars(t, model)
+            d = t["dollars"]
             print(f"{stage:<9}{t['calls']:>6}{t['input']:>10}{t['output']:>10}"
                   f"{'' if d is None else f'{d:9.4f}'}")
     paras = sum(len(c["paragraphs"]) for c in book["chapters"])
@@ -136,7 +116,7 @@ def main() -> int:
               "grounded": not a.no_ground, "fragments": len(frags), "stats": stats,
               "chapters": len(book["chapters"]), "paragraphs": paras,
               "recompile_calls": recompile_calls, "seconds": round(elapsed, 1),
-              "totals": tot, "dollars": {k: dollars(v, model) for k, v in tot.items()},
+              "totals": tot,
               "per_fragment": per_fragment}
     if not a.offline:
         out = ROOT / "bench" / "results"

@@ -76,6 +76,9 @@ Rules:
 - A reference you cannot ground goes in `unresolved` verbatim. Do not fabricate
   a constraint to make the text look placed.
 - Split compound recollections into separate events. One event, one happening.
+- `entities` names the people, places, organisations and things involved.
+  Repeat in `places` every one of those that is not a person, so a question
+  asking "who" never offers a city.
 - Fields that do not apply to a constraint kind are null. `absolute` uses
   of/lo/hi as ISO dates; `gap` uses from/to/lo_years/hi_years; `before` and
   `during` use a/b.
@@ -108,10 +111,11 @@ EXTRACT_SCHEMA = {
                     "granularity": {"type": "string",
                                     "enum": ["moment", "episode", "era"]},
                     "entities": {"type": "array", "items": {"type": "string"}},
+                    "places": {"type": "array", "items": {"type": "string"}},
                     "span": {"type": "string"},
                 },
                 "required": ["tmp_id", "summary", "granularity", "entities",
-                             "span"],
+                             "places", "span"],
                 "additionalProperties": False,
             },
         },
@@ -222,6 +226,12 @@ _REFERRING = re.compile(
     r"(?:wife|husband|mother|father|brother|sister|son|daughter|uncle|aunt|"
     r"cousin|friend|boss|neighbour|neighbor|teacher))\b", re.I)
 
+# A capitalised run after a locative preposition: "in Nagpur", "on Jangli
+# Maharaj Road", "outside Nagpur". Not "to" or "from", because "handed it over
+# to Arjun" names a person. Enough to keep cities out of "who is my wife?";
+# anything it misses is still offered, which costs a click, not a fact.
+_PLACE = re.compile(r"\b(?:in|at|near|on|outside|into)\s+"
+                    r"((?:[A-Z][\w']+\s?)+)")
 _ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _MON_YEAR = re.compile(r"\b(" + "|".join(_MONTHS) + r")\s+(\d{4})\b", re.I)
 _YEAR = re.compile(r"\b(1[89]\d{2}|20\d{2})\b")
@@ -262,11 +272,14 @@ def offline_extract(body: str, known_events: dict[str, str]) -> dict:
                 and w.lower() not in _MONTHS}
         ents |= {m.group(1).lower() for m in _REFERRING.finditer(sent)}
         ents = sorted(ents)
+        places = sorted({w for m in _PLACE.finditer(sent)
+                         for w in m.group(1).split()} & set(ents))
         events.append({
             "tmp_id": tmp,
             "summary": _summarise(words),
             "granularity": "episode",
             "entities": ents,
+            "places": places,
             "span": sent,
         })
 
@@ -364,7 +377,9 @@ def apply(store, out: dict, fragment_id: str) -> dict:
     """
     idmap: dict[str, str] = {}
     for e in out.get("events", []):
+        places = set(e.get("places") or [])
         ev = store.add_event(e["summary"], entities=e.get("entities", []),
+                             kinds={n: "place" for n in places},
                              granularity=e.get("granularity", "episode"),
                              from_fragment=fragment_id)
         idmap[e["tmp_id"]] = ev.id

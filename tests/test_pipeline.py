@@ -426,6 +426,94 @@ def test_cache_key_ignores_jitter_but_not_meaning() -> None:
     print("ok  cache key tracks meaning, not bound jitter")
 
 
+def _land(st, text: str) -> dict:
+    f = st.add_fragment(text)
+    rep = extract.apply(st, extract.offline_extract(text, {}), f)
+    E.sweep(st)
+    E.harvest_referring(st)
+    return rep
+
+
+def test_who_is_never_answered_with_a_place() -> None:
+    with tmp() as t:
+        _land(t.st, "I worked at the mill in Nagpur with Ravi for two years.")
+        _land(t.st, "My wife Meera grew up near Satara.")
+        _land(t.st, "We later lived on Jangli Maharaj Road with my wife.")
+        rows = t.st.unresolved(kind="entity")
+        assert rows, "no referring expression was surfaced to ask about"
+        labels = {o["label"] for o in E.entity_question(t.st, rows[0])["options"]}
+        for place in ("Nagpur", "Satara", "Jangli", "Maharaj", "Road"):
+            assert place not in labels, f"{place} offered as a person: {labels}"
+        assert {"Ravi", "Meera"} <= labels, f"a person went missing: {labels}"
+    print("ok  a question about who is never answered with a place")
+
+
+def test_offline_prose_states_a_date_once_and_keeps_names() -> None:
+    with tmp() as t:
+        _land(t.st, "Our son Arjun was born in 1989 at Prabhat Road.")
+        _land(t.st, "I was born in 1962 in Nagpur.")
+        # A name the extractor missed, opening a sentence in its own source:
+        # only the rest of the memoir can say it is a name.
+        f = t.st.add_fragment("Arjun left for college in Bangalore.")
+        ev = t.st.add_event("Arjun left for college", from_fragment=f)
+        for x in (ev.s, ev.e):
+            t.st.assert_constraint(x, 0, days("2007-06-01"), days("2007-07-31"),
+                                   PROV_ABSOLUTE, f)
+        book = R.compile_book(t.st, do_ground=False)
+        prose = " ".join(p["body"] for c in book["chapters"]
+                         for p in c["paragraphs"])
+        for y in ("1962", "1989"):
+            assert prose.count(y) == 1, f"{y} stated {prose.count(y)} times: {prose}"
+        assert "arjun" not in prose, f"a name was lowercased: {prose}"
+    print("ok  offline prose states a date once, and never lowercases a name")
+
+
+def test_usage_is_kept_per_stage_and_survives_failure() -> None:
+    """A failed block still spent what it spent before failing, and a spending
+    cap that forgot it would let one bad loop through."""
+    from sargam import meter
+    with tmp() as t:
+        r = type("R", (), {"model": "claude-opus-5-5",
+                           "usage": type("U", (), {"input_tokens": 100,
+                                                   "output_tokens": 10})()})()
+        with meter.metered(t.st):
+            meter.record("extract", r)
+        try:
+            with meter.metered(t.st):
+                meter.record("render", r)
+                raise RuntimeError("network")
+        except RuntimeError:
+            pass
+        path = t.dir / "store.db"
+        t.st.close()
+        t.st = S.Store(path)
+        tot = meter.totals(t.st.usage())
+        assert tot["extract"]["calls"] == tot["render"]["calls"] == 1, tot
+        assert tot["all"]["input"] == 200 and tot["all"]["output"] == 20, tot
+        assert t.st.usage(since="9999") == [], "since= did not filter"
+    print("ok  model usage is kept per stage, survives a reload and a failure")
+
+
+def test_progress_counts_everything_once() -> None:
+    from sargam import api
+    with tmp() as t:
+        t.seed()
+        _land(t.st, "There was a teacher, Mr Deshpande, who lent me books.")
+        R.compile_book(t.st, do_ground=True)
+        snap = api.snapshot(api.Ctx(t.st, t.dir / "manuscript"))
+        g = snap["progress"]
+        assert g["events"] == len(snap["events"])
+        assert g["placed"] == sum(not e["loose"] for e in snap["events"])
+        assert 0 < g["placed"] < g["events"], "seed should have both kinds"
+        n_sent = sum(len(p["sentences"]) for p in snap["paragraphs"])
+        assert sum(g["verdicts"].values()) == n_sent, (g["verdicts"], n_sent)
+        assert sum(d["events"] for d in g["decades"]) == g["placed"]
+        ds = [d["decade"] for d in g["decades"]]
+        assert ds == list(range(ds[0], ds[-1] + 10, 10)), f"a decade gap was hidden: {ds}"
+        assert snap["usage"]["all"] == {}, "offline compile recorded model usage"
+    print("ok  progress counts every event, sentence and decade exactly once")
+
+
 if __name__ == "__main__":
     test_reload_is_the_same_network()
     test_old_database_migrates()
@@ -440,4 +528,8 @@ if __name__ == "__main__":
     test_snapshot_equals_replay()
     test_a_stale_snapshot_is_ignored()
     test_cache_key_ignores_jitter_but_not_meaning()
+    test_who_is_never_answered_with_a_place()
+    test_offline_prose_states_a_date_once_and_keeps_names()
+    test_usage_is_kept_per_stage_and_survives_failure()
+    test_progress_counts_everything_once()
     print("\nall pipeline properties hold")

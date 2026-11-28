@@ -214,9 +214,10 @@ def test_every_model_call_is_metered_under_its_stage() -> None:
             st.close()
         stages = [c["stage"] for c in calls]
         assert stages == ["extract", "render", "ground"], stages
-        t = meter.totals(calls)
-        assert t["all"] == {"calls": 3, "input": 300, "output": 30,
-                            "cache_read": 0, "cache_write": 0}, t["all"]
+        t = meter.totals(calls)["all"]
+        assert (t["calls"], t["input"], t["output"]) == (3, 300, 30), t
+        p_in, p_out, _ = meter.PRICES[extract.MODEL]
+        assert abs(t["dollars"] - (300 * p_in + 30 * p_out) / 1e6) < 1e-12, t
     finally:
         extract._client, extract.backend = real_client, real_backend
     print("ok  every model call is metered under its stage, and only inside a block")

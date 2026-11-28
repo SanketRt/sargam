@@ -155,3 +155,19 @@ CREATE TABLE compiles (
   n_cached    INTEGER NOT NULL DEFAULT 0,
   n_flagged   INTEGER NOT NULL DEFAULT 0
 );
+
+-- One row per model call, so a person can see what their memoir has cost and
+-- a spending cap has something to count. Tokens, never text: what was sent
+-- is already in the fragments, and a second copy here would be one more place
+-- deletion has to reach.
+CREATE TABLE usage (
+  id          INTEGER PRIMARY KEY,
+  at          TEXT NOT NULL,
+  stage       TEXT NOT NULL,           -- extract | render | ground
+  model       TEXT NOT NULL,
+  input       INTEGER NOT NULL,
+  output      INTEGER NOT NULL,
+  cache_read  INTEGER NOT NULL DEFAULT 0,
+  cache_write INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX usage_at ON usage(at);

@@ -33,6 +33,7 @@ from . import ask as A
 from . import entities as E
 from . import extract
 from . import ground as G
+from . import meter
 from . import publish
 from . import render as R
 from . import store as S
@@ -105,7 +106,8 @@ def cmd_add(args) -> None:
         fid = st.add_fragment(body)
         known = {e.id: e.summary for e in st.tl.events.values()}
         try:
-            out = extract.extract(body, known)
+            with meter.metered(st):
+                out = extract.extract(body, known)
         except Exception as exc:
             print(red(f"extraction failed: {exc}"))
             print(dim(f"fragment {fid} is saved; re-run `sargam reextract` later"))
@@ -144,7 +146,8 @@ def cmd_reextract(args) -> None:
         for r in rows:
             known = {e.id: e.summary for e in st.tl.events.values()}
             try:
-                out = extract.extract(r["body"], known)
+                with meter.metered(st):
+                    out = extract.extract(r["body"], known)
             except Exception as exc:
                 print(f"  {red('x')} {dim(r['id'])} {exc}")
                 continue
@@ -248,7 +251,9 @@ def cmd_compile(args) -> None:
         if args.style != "plain" and extract.backend() == "offline":
             print(yellow(f"note: --style {args.style} has no effect on the "
                          f"offline backend; prose style needs the model"))
-        book = R.compile_book(st, style=args.style, do_ground=not args.no_ground)
+        with meter.metered(st):
+            book = R.compile_book(st, style=args.style,
+                                  do_ground=not args.no_ground)
         rep = publish.write(st, book, manuscript(), strip=not args.no_strip)
         sha = publish.commit(rep["repo"], args.message or
                              f"compile: {book['rendered']} rendered, "

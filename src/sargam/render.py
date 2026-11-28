@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 from . import meter
 from .timeline import INF, YEAR, as_date
@@ -214,39 +215,59 @@ def sources_for(store, event_ids: list[str]) -> dict[str, str]:
 
 # ------------------------------------------------------------------- writing
 
-def _decap(s: str, entities: set[str]) -> str:
+def _decap(s: str, entities: set[str], sources: str = "") -> str:
     """Lowercase the opening word when it is capitalised by orthography rather
     than because it names something.
 
-    The event's own entity set is the evidence: those are the words the
-    extractor identified as people and places. Anything else opening a summary
-    is a common word or the pronoun "I", and "In 1984, Moving to Pune" reads
-    like a bug while "In 1984, moving to Pune" reads like a sentence.
+    Two kinds of evidence keep a capital. The entities: words the extractor
+    identified as people and places anywhere in the memoir. And the
+    sources: a word the person wrote capitalised in the middle of a sentence
+    is a name, even when the extractor missed it. Anything else opening a
+    summary is a common word or the pronoun "I", and "In 1984, Moving to Pune"
+    reads like a bug while "In 1984, moving to Pune" reads like a sentence.
     """
     first = s.split(" ", 1)[0]
-    if first == "I" or first.rstrip(",.") in entities:
+    word = first.rstrip(",.")
+    if first == "I" or word in entities or _named_in(word, sources):
         return s
     return s[:1].lower() + s[1:]
+
+
+def _named_in(word: str, text: str) -> bool:
+    for m in re.finditer(rf"\b{re.escape(word)}\b", text):
+        before = text[:m.start()].rstrip()
+        if before and before[-1] not in ".!?\"“":
+            return True
+    return False
+
+
+def _says_when(summary: str, when: str) -> bool:
+    """Whether the summary already carries its own date. "In 1962, I was born
+    in 1962" is what prefixing it anyway produces."""
+    years = re.findall(r"\d{4}", when)
+    return bool(years) and all(y in summary for y in years)
 
 
 def offline_paragraph(tl, event_ids: list[str], sources: dict[str, str]) -> str:
     """Deterministic, no network. Says exactly what the events say and dates
     them only where the network actually proves a date. Plain, but it never
     fabricates, which makes it a legitimate manuscript rather than a stub."""
+    text = "\n".join(sources.values())
+    names = set().union(*(e.entities for e in tl.events.values()))
     parts = []
     for i, eid in enumerate(event_ids):
         ev = tl.events[eid]
         when = coarse_when(tl, eid)
         s = ev.summary.strip().rstrip(".")
         s = s[0].upper() + s[1:] if s else s
-        if when == "unplaced":
+        if when == "unplaced" or _says_when(s, when):
             parts.append(f"{s}.")
         elif when.startswith(("by ", "from ")):
             parts.append(f"{s} ({when}).")
         elif i:
             parts.append(f"{s} ({when}).")
         else:
-            parts.append(f"In {when}, {_decap(s, ev.entities)}.")
+            parts.append(f"In {when}, {_decap(s, names, text)}.")
     return " ".join(parts)
 
 

@@ -265,7 +265,8 @@ class Store:
     # ---------------------------------------------------------------- events
 
     def add_event(self, summary: str, entities=(), granularity: str = "episode",
-                  from_fragment: str | None = None, id: str | None = None):
+                  from_fragment: str | None = None, id: str | None = None,
+                  kinds: dict[str, str] | None = None):
         eid = id or new_id("ev")
         ev = self.tl.add_event(eid, summary, entities=entities)
         self.db.execute(
@@ -277,7 +278,7 @@ class Store:
         # persist it so the reload replays an identical network.
         self._persist_constraint(self.tl.constraints[-1])
         for name in entities:
-            self.link_entity(eid, name)
+            self.link_entity(eid, name, (kinds or {}).get(name, "person"))
         self.db.commit()
         return ev
 
@@ -498,6 +499,22 @@ class Store:
             (sha, now(), rendered, cached, flagged))
         self.db.commit()
         return cur.lastrowid
+
+    def record_usage(self, calls: list[dict]) -> None:
+        at = now()
+        self.db.executemany(
+            "INSERT INTO usage (at, stage, model, input, output, cache_read, "
+            "cache_write) VALUES (?,?,?,?,?,?,?)",
+            [(at, c["stage"], c["model"], c["input"], c["output"],
+              c["cache_read"], c["cache_write"]) for c in calls])
+        self.db.commit()
+
+    def usage(self, since: str | None = None) -> list[dict]:
+        """Recorded calls, oldest first, in the shape meter.record makes."""
+        rows = self.db.execute(
+            "SELECT stage, model, input, output, cache_read, cache_write "
+            "FROM usage WHERE at >= ? ORDER BY id", (since or "",)).fetchall()
+        return [dict(r) for r in rows]
 
     def compiles(self, limit: int = 20) -> list[sqlite3.Row]:
         return self.db.execute(

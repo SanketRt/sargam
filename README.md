@@ -239,6 +239,10 @@ is built to prevent.
 45. Deleting an account removes the row and every file.
 46. Compiles are rate limited without starving reads.
 47. Every model call is metered under its stage, and only inside a block.
+48. A question about who is never answered with a place.
+49. Offline prose states a date once, and never lowercases a name.
+50. Model usage is kept per stage, and survives a reload and a failure.
+51. Progress counts every event, sentence and decade exactly once.
 
 ## What a memoir costs
 
@@ -343,6 +347,35 @@ The theme lives under the same `theme` key in `localStorage`. Served from the
 same origin, that means whichever theme someone chose on the portfolio is the
 one this opens in, and changing it here follows them back. The key name is a
 contract, and there is a test that says so.
+
+## What the page shows
+
+**Your memoir so far:** how much of what someone said has a place in time,
+how much of the prose is backed by their own words (and how much was inferred
+or removed), how many questions are answered, and events by decade. Empty
+decades are drawn, not skipped: a gap in someone's life story is the most
+useful thing the chart can show them.
+
+**Timeline:** placed events under decade headings; events with no position
+yet fold into *To place*, so twenty undated sentences do not bury the dated
+ones.
+
+**Manuscript:** *Read* shows chapters as the manuscript on disk has them,
+with removed sentences left out. *Review* shows the grounding marks, sources
+and freeze controls. The choice is per viewer, kept in `localStorage`.
+
+**Model usage:** spend this month and all time, and the share each stage took
+-- reading memories, writing prose, checking prose. Every model call is
+recorded in the workspace's `usage` table as tokens only, never text. Prices
+come from `meter.PRICES`; a model without a listed price is shown in tokens
+rather than priced as something it is not. The same table is what a spending
+cap will count.
+
+Entities carry a kind. Extraction lists the non-people among them, so a
+question asking *who* "my wife" is only offers people. The offline path
+approximates this from locative phrasing ("in Nagpur", "on Jangli Maharaj
+Road") and leaves anything it cannot tell as a person, which costs a click
+rather than a fact.
 
 ## Bring your own key
 

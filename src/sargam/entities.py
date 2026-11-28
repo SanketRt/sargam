@@ -192,8 +192,10 @@ def harvest_referring(store) -> int:
 
 def entity_question(store, row) -> dict:
     """An open entity row rendered as a question with concrete options: the
-    people already in the book, most-mentioned first."""
-    cands = [e for e in store.entities() if not is_referring(e["name"])][:8]
+    people already in the book, most-mentioned first. Places and things are
+    left out: offering a city as the answer to "who" is noise at best."""
+    cands = [e for e in store.entities()
+             if not is_referring(e["name"]) and e["kind"] == "person"][:8]
     ev = store.db.execute("SELECT summary FROM events WHERE id = ?",
                           (row["event_id"],)).fetchone()
     return {
