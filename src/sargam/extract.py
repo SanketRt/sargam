@@ -9,8 +9,9 @@ Two backends:
   api      the real thing. Needs `pip install anthropic` and a credential
            (ANTHROPIC_API_KEY, or an `ant auth login` profile).
   offline  a rule-based extractor with no network. Deliberately narrow: it
-           reads explicit dates and a few relative phrasings and pushes
-           everything else onto the unresolved queue. It exists so the
+           reads explicit dates, ages, and relative phrasings against an
+           event it can name unambiguously, and pushes everything else onto
+           the unresolved queue. It exists so the
            pipeline is runnable and testable without a key, not to compete
            with the model.
 
@@ -79,6 +80,12 @@ Rules:
 - `entities` names the people, places, organisations and things involved.
   Repeat in `places` every one of those that is not a person, so a question
   asking "who" never offers a city.
+- `granularity` is `moment` only for something over within a month: a birth,
+  a death, a wedding, a move, a first meeting. Anything with duration -- a job,
+  school, an illness, living somewhere -- is an `episode`, and a whole phase
+  of life is an `era`. A moment is held to a month, so calling a job a moment
+  makes every later date about it contradict.
+- `gap` is measured from the end of `from` to the start of `to`.
 - Fields that do not apply to a constraint kind are null. `absolute` uses
   of/lo/hi as ISO dates; `gap` uses from/to/lo_years/hi_years; `before` and
   `during` use a/b.
@@ -254,17 +261,96 @@ def _month_span(y: int, m: int) -> tuple[str, str]:
     return f"{y:04d}-{m:02d}-01", f"{y:04d}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}"
 
 
+_NUMWORDS = ("zero one two three four five six seven eight nine ten eleven twelve "
+             "thirteen fourteen fifteen sixteen seventeen eighteen nineteen "
+             "twenty").split()
+_NUM = r"(\d{1,3}|" + "|".join(_NUMWORDS[1:]) + r"|a couple of|a few|an?)"
+# Same meaning, different word: what lets "the wedding" find "I got married".
+_SAME = {"wedding": "marry", "married": "marry", "marriage": "marry",
+         "marry": "marry", "died": "die", "passed": "die", "death": "die",
+         "dies": "die", "birth": "born", "moved": "move", "move": "move"}
+_REF_STOP = _STOP | {"was", "were", "did", "had", "has", "is", "to", "in", "of",
+                     "on", "at", "his", "her", "our", "their", "got", "away"}
+_EVENTFUL = re.compile(r"\b(born|birth)\b", re.I)
+# A quantity, then a direction, then what it is measured from.
+_REL_REF = re.compile(
+    r"\b(?:about\s+|around\s+|roughly\s+|almost\s+)?" + _NUM
+    + r"\s+(year|month)s?(\s+or\s+so)?\s+(before|after|later\s+than|"
+    r"earlier\s+than)\s+([^,.;]+)", re.I)
+_YEAR_AFTER = re.compile(r"\bthe\s+year\s+(before|after)\s+([^,.;]+)", re.I)
+_LEADING = re.compile(r"^(before|after)\s+([^,.;]+)", re.I)
+# Case-sensitive on purpose, so the name group only takes a capitalised word;
+# "when" itself may open the sentence.
+_AGE = re.compile(r"\b(?i:when)\s+(I|[A-Z][\w']+)\s+was\s+(about\s+|around\s+)?"
+                  + _NUM + r"(?:\s+or\s+" + _NUM + r")?\b")
+# Verbs of things that happen on a day rather than over years.
+_MOMENT = re.compile(r"\b(born|died|passed\s+away|married|moved|met|left|retired|"
+                     r"handed|graduated|arrived)\b", re.I)
+# A sentence opening on one of these continues the one before it -- "She
+# worked at the library" is about Meera, not a new thing that happened.
+_CONTINUES = re.compile(r"^(?:he|she|it|they|this|that|there|i\s+don't|"
+                        r"i\s+do\s+not|i\s+remember)\b", re.I)
+
+
+def _qty(word: str) -> float:
+    w = word.lower()
+    if w.isdigit():
+        return float(w)
+    if w in ("a", "an"):
+        return 1.0
+    return float(_WORDNUM.get(w) or _NUMWORDS.index(w))
+
+
+def _keys(text: str) -> list[str]:
+    out = []
+    for w in re.findall(r"[\w]+", text.lower().replace("'s", "")):
+        if w in _REF_STOP or w in _MONTHS or w.isdigit():
+            continue
+        out.append(_SAME.get(w, w))
+    return out
+
+
+def _resolve(ref: str, catalogue: dict[str, str], born: bool = False) -> str | None:
+    """The one event `ref` names, or None. Takes the longest run of its
+    leading words that still matches something, and answers only if exactly
+    one event matches that -- "the mill I had wanted" is "the mill", and
+    "Arjun" alone, with three events about Arjun, is nobody. A wrong guess
+    here would be a fabricated date, so ambiguity is always None."""
+    words = _keys(ref)[:4]
+    # "born three years after Arjun" means after Arjun's birth. Only for a
+    # bare name: "born two years after Priya's wedding" is after the wedding.
+    born = born and len(words) == 1
+    cats = {k: set(_keys(v)) for k, v in catalogue.items()}
+    best: list[str] = []
+    for n in range(1, len(words) + 1):
+        want = set(words[:n]) | ({"born"} if born else set())
+        hits = [k for k, ks in cats.items() if want <= ks]
+        if not hits:
+            break
+        best = hits
+    return best[0] if len(best) == 1 else None
+
+
 def offline_extract(body: str, known_events: dict[str, str]) -> dict:
-    """Rule-based fallback. One event per sentence, explicit dates only, and
-    an honest `unresolved` for everything it cannot ground."""
+    """Rule-based fallback. One event per sentence (a pronoun-led one joins
+    the last), explicit dates, dates relative to one nameable event, and an
+    honest `unresolved` for everything it cannot ground."""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", body.strip())
                  if s.strip()]
     events, constraints, unresolved = [], [], []
 
+    catalogue = dict(known_events)
+    tmp = None
     for i, sent in enumerate(sentences):
-        tmp = f"t{i + 1}"
         n_unresolved_before = len(unresolved)
         words = re.findall(r"[\w']+", sent)
+        dated = bool(_ISO.search(sent) or _MON_YEAR.search(sent) or _YEAR.search(sent))
+        if tmp and not dated and _CONTINUES.match(sent):
+            # Part of the previous event; anything it says about time still
+            # applies to that event.
+            _relative(sent, tmp, catalogue, constraints)
+            continue
+        tmp = f"t{i + 1}"
         # words[1:]: the first token is capitalised by orthography, not because
         # it names anyone.
         ents = {w for w in words[1:]
@@ -277,11 +363,12 @@ def offline_extract(body: str, known_events: dict[str, str]) -> dict:
         events.append({
             "tmp_id": tmp,
             "summary": _summarise(words),
-            "granularity": "episode",
+            "granularity": "moment" if _MOMENT.search(sent) else "episode",
             "entities": ents,
             "places": places,
             "span": sent,
         })
+        catalogue[tmp] = events[-1]["summary"]
 
         placed = False
         if m := _ISO.search(sent):
@@ -298,7 +385,9 @@ def offline_extract(body: str, known_events: dict[str, str]) -> dict:
                                   lo=f"{y}-01-01", hi=f"{y}-12-31"))
             placed = True
 
-        if m := _REL.search(sent):
+        if _relative(sent, tmp, catalogue, constraints):
+            placed = True
+        elif m := _REL.search(sent):
             qty = _WORDNUM.get(m.group(1).lower())
             if qty is None:
                 qty = float(m.group(1))
@@ -306,8 +395,8 @@ def offline_extract(body: str, known_events: dict[str, str]) -> dict:
             lo_y, hi_y = yrs * 0.75, yrs * 1.25
             if _HAS_REFERENT.search(sent[m.end():]):
                 unresolved.append(sent[m.start():].strip())
-            elif i > 0:
-                prev = f"t{i}"
+            elif len(events) > 1:
+                prev = events[-2]["tmp_id"]
                 if m.group(3).lower() in ("later", "after"):
                     constraints.append(_c("gap", **{"from": prev, "to": tmp},
                                           lo_years=lo_y, hi_years=hi_y))
@@ -329,6 +418,56 @@ def offline_extract(body: str, known_events: dict[str, str]) -> dict:
 
     return {"events": events, "constraints": constraints,
             "unresolved": unresolved}
+
+
+def _relative(sent: str, tmp: str, catalogue: dict[str, str],
+              constraints: list) -> bool:
+    """Time stated against another event the sentence names. Lands a
+    constraint only when that event resolves to exactly one; otherwise says
+    nothing, and the caller's unresolved handling takes over."""
+    others = {k: v for k, v in catalogue.items() if k != tmp}
+    born = bool(_EVENTFUL.search(sent))
+    if m := _REL_REF.search(sent):
+        ref = _resolve(m.group(5), others, born)
+        if ref:
+            q = _qty(m.group(1)) * (1.0 if m.group(2).lower() == "year" else 1 / 12)
+            lo, hi = (0.5 * q, 1.75 * q) if m.group(3) else (0.75 * q, 1.25 * q)
+            after = m.group(4).lower().startswith(("after", "later"))
+            a, b = (ref, tmp) if after else (tmp, ref)
+            constraints.append(_c("gap", **{"from": a, "to": b},
+                                  lo_years=lo, hi_years=hi))
+            return True
+        return False
+    if m := _YEAR_AFTER.search(sent):
+        ref = _resolve(m.group(2), others, born)
+        if ref:
+            a, b = (ref, tmp) if m.group(1).lower() == "after" else (tmp, ref)
+            constraints.append(_c("gap", **{"from": a, "to": b},
+                                  lo_years=0.5, hi_years=1.5))
+            return True
+        return False
+    if m := _AGE.search(sent):
+        who = m.group(1)
+        if who == "I":
+            hits = [k for k, v in others.items() if re.search(r"\bI was born\b", v)]
+            ref = hits[0] if len(hits) == 1 else None
+        else:
+            ref = _resolve(who, others, born=True)
+        if ref:
+            n = _qty(m.group(3))
+            top = _qty(m.group(4)) if m.group(4) else n
+            lo, hi = (n - 1, top + 2) if m.group(2) else (n, top + 1)
+            constraints.append(_c("gap", **{"from": ref, "to": tmp},
+                                  lo_years=max(0.0, lo), hi_years=hi))
+            return True
+        return False
+    if m := _LEADING.match(sent):
+        ref = _resolve(m.group(2), others, born)
+        if ref:
+            a, b = (tmp, ref) if m.group(1).lower() == "before" else (ref, tmp)
+            constraints.append(_c("before", a=a, b=b))
+            return True
+    return False
 
 
 _DANGLING = {"the", "a", "an", "in", "on", "at", "of", "with", "about", "to",

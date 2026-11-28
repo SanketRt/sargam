@@ -24,7 +24,9 @@ import uuid
 
 import numpy as np
 
-from .timeline import (INF, PROV_STATED, Constraint, Inconsistent, Timeline)
+from .timeline import (INF, PROV_STATED, YEAR, Constraint, Inconsistent, Timeline)
+
+MOMENT_DAYS = 31.0
 
 SCHEMA = pathlib.Path(__file__).with_name("schema.sql")
 
@@ -268,7 +270,12 @@ class Store:
                   from_fragment: str | None = None, id: str | None = None,
                   kinds: dict[str, str] | None = None):
         eid = id or new_id("ev")
-        ev = self.tl.add_event(eid, summary, entities=entities)
+        # A moment -- a birth, a wedding, a move -- ends within a month of
+        # starting. Without that, "a year after my father died" bounds
+        # nothing above, because the death could have lasted thirty years.
+        ev = self.tl.add_event(eid, summary, entities=entities,
+                               max_duration_days=MOMENT_DAYS if granularity == "moment"
+                               else 30 * YEAR)
         self.db.execute(
             "INSERT INTO events (id, summary, granularity, s_point, e_point, "
             "mentions, created_from) VALUES (?,?,?,?,?,?,?)",

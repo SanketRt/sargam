@@ -151,7 +151,7 @@ sentences so you can see where the model reached.
 | | |
 |---|---|
 | `api` | `pip install anthropic` plus a credential. Model defaults to `claude-opus-5`; override with `SARGAM_MODEL`. Extraction and grounding use structured outputs, so responses cannot fail to parse. |
-| `offline` | No network. Explicit dates and a few relative phrasings only; everything else goes to the unresolved queue. |
+| `offline` | No network. Explicit dates, ages, and relative phrasings against an event it can name unambiguously; everything else goes to the unresolved queue. |
 
 Chosen automatically: a caller's own key, else `ANTHROPIC_API_KEY` in the
 environment, else offline. Having the client installed is not a
@@ -167,11 +167,22 @@ environment. `SARGAM_BACKEND=offline` still overrides it, which is what makes
 a deployment able to guarantee no outbound calls.
 
 The offline extractor is deliberately narrow, and it refuses to guess. Given
-*"the flood came one year later than the wedding"* it will not anchor that to
-the previous sentence — it cannot resolve which event "the wedding" is, so the
-phrase goes to the unresolved queue and the event stays unplaced. Producing a
-confidently wrong date would be exactly the fabrication the rest of the design
-is built to prevent.
+*"the flood came one year later than the wedding"* it lands a date only if
+exactly one known event is the wedding -- matched on the reference's own
+words, with a few synonyms so "the wedding" finds "I got married" and "my
+father passed" finds "my father died". Two weddings, or a bare "Arjun" with
+three events about Arjun, and the phrase goes to the unresolved queue instead.
+It handles a quantity before or after a named event, "the year after", "when
+I was twelve" or "when Arjun was four" (counted from that birth), and a
+sentence opening "Before the mill". A sentence opening on a pronoun ("She
+worked at the library") is folded into the event before it rather than made
+an event of its own. Producing a confidently wrong date would be exactly the
+fabrication the rest of the design is built to prevent.
+
+A `moment` -- a birth, a death, a wedding, a move -- ends within a month of
+starting; an `episode` or `era` may last thirty years. That matters because a
+gap is measured from the end of one event: "a year after my father died"
+bounds nothing above if the death could have lasted decades.
 
 ## Invariants under test
 
@@ -251,6 +262,7 @@ is built to prevent.
 56. The year is asked where anchors are sparse, orderings where they are dense.
 57. A wrong answer can be taken back, offering only the ones in the way, and
     nothing the person wrote can be.
+58. Offline, a relative date lands only against exactly one named event.
 
 ## What a memoir costs
 
@@ -295,16 +307,16 @@ Offline, on lata:
 
 | | questions about real events | placed | wrong dates | pairs ordered right / unknown |
 |---|---|---|---|---|
-| extracted only | -- | 9 of 21 | 0 | 36 / 172 |
-| remembers | 12, all typed | 21 of 21 | 0 | 85 / 123 |
-| orders | 53 | 9 of 21 | 0 | 191 / 17 |
+| extracted only | -- | 14 of 21 | 0 | 116 / 92 |
+| remembers | 12, 7 of them typed | 21 of 21 | 0 | 164 / 44 |
+| orders | 28 | 14 of 21 | 0 | 202 / 6 |
 
 Ordering answers alone place nothing new here: they can only squeeze an event
 between dated anchors, and lata's are years apart. So the question picker asks
 for the year outright when that is the case (`placement.ordering_width`), or
 when nothing is left to compare against, and falls back to orderings once the
-person says they do not know it. The 24 further questions in each run are
-about asides the offline extractor made into events.
+person says they do not know it. The 15 further questions in each run are
+about asides the offline extractor still makes into events.
 
 ## Hosting
 

@@ -621,6 +621,8 @@ def test_the_lata_memoir_is_never_dated_or_ordered_wrongly() -> None:
         assert p["questions"]["conflicts"] == 0, p["questions"]
         assert not p["questions"]["exhausted"], "the question loop did not terminate"
     assert ex["decade"] == ex["placed"], "a stated year landed in the wrong decade"
+    # A floor, not a target: raise it when extraction improves.
+    assert ex["placed"] >= 14, f"offline extraction placed only {ex['placed']}"
     assert rem["score"]["placed"] == ex["of"], "remembering the years left events unplaced"
     assert rem["questions"]["about_true_events"] < orders["questions"]["about_true_events"], \
         "asking for the year did not save questions"
@@ -712,6 +714,37 @@ def test_a_wrong_answer_can_be_taken_back() -> None:
     print("ok  a wrong answer can be taken back, and nothing the person wrote can")
 
 
+def test_a_relative_date_lands_only_against_one_named_event() -> None:
+    X = extract.offline_extract
+    gaps = lambda out: [(c["from"], c["to"], c["lo_years"], c["hi_years"])
+                        for c in out["constraints"] if c["kind"] == "gap"]
+    wed = {"w": "I got married in April 1986"}
+    assert gaps(X("We moved to Pune two years before the wedding.", wed)) \
+        == [("t1", "w", 1.5, 2.5)]
+    two = {**wed, "w2": "Priya got married in 2016"}
+    out = X("We moved to Pune two years before the wedding.", two)
+    assert not gaps(out) and out["unresolved"], "an ambiguous referent landed a date"
+
+    kids = {"a": "Our son Arjun was born in 1989",
+            "c": "Arjun left for college in 2007",
+            "p": "Our daughter Priya was born in 1992",
+            "pw": "Priya got married in 2016"}
+    assert gaps(X("Leela was born three years after Arjun.", kids)) == [("a", "t1", 2.25, 3.75)]
+    assert gaps(X("Ira was born two years after Priya's wedding.", kids)) == [("pw", "t1", 1.5, 2.5)]
+    assert not gaps(X("We went to the hills three years after Arjun.", kids)), \
+        "a bare name with several events resolved anyway"
+
+    me = {"b": "I was born in 1962 in Nagpur"}
+    assert gaps(X("When I was about twelve we went to Bombay.", me)) == [("b", "t1", 11.0, 14.0)]
+    got = gaps(X("My father died when Arjun was four.", kids))
+    assert got == [("a", "t1", 4.0, 5.0)], got
+
+    out = X("I met Meera at the library. She worked there on weekdays.", {})
+    assert len(out["events"]) == 1, "a sentence about the last one became an event"
+    assert X("My father died in 1993.", {})["events"][0]["granularity"] == "moment"
+    print("ok  a relative date lands only against exactly one named event")
+
+
 if __name__ == "__main__":
     test_reload_is_the_same_network()
     test_old_database_migrates()
@@ -736,4 +769,5 @@ if __name__ == "__main__":
     test_the_lata_memoir_is_never_dated_or_ordered_wrongly()
     test_the_year_is_asked_only_where_ordering_cannot_place()
     test_a_wrong_answer_can_be_taken_back()
+    test_a_relative_date_lands_only_against_one_named_event()
     print("\nall pipeline properties hold")
