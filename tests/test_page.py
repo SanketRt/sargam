@@ -114,7 +114,7 @@ def test_the_privacy_page_is_whole() -> None:
     assert not re.search(r"\{(base|updated|contact)\}", page), "a template field was left unfilled"
     assert 'href="/sargam/"' in page, "the way back ignores the path prefix"
     assert "<script>x</script>" not in page, "the contact address was not escaped"
-    assert "There are no backups yet" in page
+    assert "keeps each for five days" in page and "expire\nwithin five days" in page
     assert "Write to" not in api.privacy_page(""), "a contact line with no contact"
     print("ok  the privacy page is whole, prefixed, and escapes what it is given")
 

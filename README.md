@@ -531,8 +531,9 @@ how to take it back, readable before signing in. Every statement on it is
 something the code guarantees -- including that nothing written leaves the
 server without the person's own key, which is why the server refuses to start
 with an Anthropic key in its environment. It promises nothing about how the
-operator behaves; that is the operator's to add. It says plainly that there
-are no backups yet.
+operator behaves; that is the operator's to add. It says plainly that the only
+backups are Fly's daily volume snapshots, kept five days, and that a deleted
+account lingers in them that long.
 
 Compiles and credential checks are rate limited per account. That is not a
 security boundary — a signed-in account is already identified — but one
@@ -605,7 +606,9 @@ works.
 
 Losing `SARGAM_KEY_SECRET` does not lose anyone's memoir -- it makes their
 stored API key undecryptable, and they paste a new one. Losing the volume
-loses everything, so snapshot it.
+loses everything. Fly snapshots it daily and keeps five days; take one by
+hand (`flyctl volumes snapshots create <volume>`) before any deploy that
+migrates the schema.
 
 ## Known limits
 

@@ -343,7 +343,7 @@ def page(base: str = "", invite_only: bool = False) -> str:
     return PAGE.replace("<script>", inject + "\n<script>", 1)
 
 
-PRIVACY_UPDATED = "2026-11-29"
+PRIVACY_UPDATED = "2026-11-29"  # bump with any change to what the page says
 
 
 def privacy_page(base: str = "", contact: str = "") -> str:
@@ -423,8 +423,9 @@ every request is tied to the signed-in session, and nothing in a request can
 name someone else's files.</p>
 <p>The person who runs this site can read files on that server, as with any
 website that stores what you write.</p>
-<p><b>There are no backups yet.</b> If the disk failed, what is on it would be
-lost. Export a copy from time to time.</p>
+<p><b>Backups are short.</b> The host takes a snapshot of the whole disk once a
+day and keeps each for five days. Nothing is kept longer than that, so export
+a copy of your memoir from time to time.</p>
 
 <h2>What leaves the server</h2>
 <ul>
@@ -455,7 +456,8 @@ do. Not what you wrote: that is never in a page address.</p>
 <li><b>Export</b> gives you a zip of everything: your memories as plain text,
 one file each, the book, and the worked-out data.</li>
 <li><b>Delete account</b> removes your account and every file of your memoir
-at once. It cannot be undone. Log lines already written are not part of it.</li>
+at once. It cannot be undone. Copies in the daily disk snapshots expire
+within five days; log lines already written are not part of it.</li>
 <li><b>Remove key</b> deletes your Anthropic key from sargam.</li>
 </ul>
 {contact}

@@ -141,7 +141,8 @@ for exactly this reason. Run it before any deploy.
 
 **`/privacy` is a promise, and code can break it silently.** It lists what
 is stored, what is sent to Anthropic and Google, the cookie, the logs, and
-that there are no backups. Change any of those -- a new table holding text, a
+the backups (Fly's daily volume snapshots, kept five days -- which is also
+how long a deleted account survives). Change any of those -- a new table holding text, a
 new outbound call, an analytics script, Litestream -- and `api.privacy_page`
 changes in the same commit, with `PRIVACY_UPDATED`.
 
