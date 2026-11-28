@@ -40,6 +40,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             self._send(200, api.PAGE.encode(), "text/html; charset=utf-8")
+        elif self.path == "/privacy":
+            self._send(200, api.privacy_page().encode(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
             with _lock:
                 data = api.snapshot(_ctx)

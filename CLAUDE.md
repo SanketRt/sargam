@@ -139,6 +139,12 @@ dependency can survive every local check and every deploy until the moment
 credentials are set. `deploy/smoke.sh` boots the image with OAuth configured
 for exactly this reason. Run it before any deploy.
 
+**`/privacy` is a promise, and code can break it silently.** It lists what
+is stored, what is sent to Anthropic and Google, the cookie, the logs, and
+that there are no backups. Change any of those -- a new table holding text, a
+new outbound call, an analytics script, Litestream -- and `api.privacy_page`
+changes in the same commit, with `PRIVACY_UPDATED`.
+
 **No semicolons in `schema.sql` comments.** Migration splits the file on
 `;` and runs each `CREATE` it finds missing, so a semicolon inside a comment
 cuts a statement in half -- and only on stores old enough to lack that table.
@@ -167,6 +173,7 @@ Local tool is complete and usable. Hosting is partway:
 - done: the UI in the host site's design system; Dockerfile, entrypoint and
   fly.toml, all verified by building and running the image locally
 - done: export, account deletion and per-account rate limits
+- done: `/privacy`, readable signed out
 - next: `fly deploy` (blocked on Fly billing), Google OAuth credentials, and
   the reverse-proxy line on the host site
 - deferred: subscriptions on the owner's key (needs per-user spend caps and a

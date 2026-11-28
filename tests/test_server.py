@@ -307,6 +307,38 @@ def test_accounts_refuse_a_default_secret() -> None:
     print("ok  the server refuses to serve accounts without a session secret")
 
 
+def test_privacy_is_readable_before_signing_in() -> None:
+    with tmproot() as root:
+        srv = _fresh_server(root, SARGAM_CONTACT="owner@example.org")
+        c = TestClient(srv.app)
+        r = c.get("/privacy")
+        assert r.status_code == 200 and "where it goes" in r.text, r.status_code
+        assert "owner@example.org" in r.text
+        assert c.get("/api/state").status_code == 401, "state was readable signed out"
+        os.environ.pop("SARGAM_CONTACT", None)
+    print("ok  the privacy page is readable before signing in")
+
+
+def test_accounts_refuse_an_owner_key() -> None:
+    """An Anthropic key in the server's environment would be used by every
+    account that has not added its own. With accounts, refuse to start."""
+    with tmproot() as root:
+        os.environ["SARGAM_ACCOUNTS"] = str(root / "accounts.db")
+        os.environ.pop("SARGAM_SINGLE", None)
+        os.environ["ANTHROPIC_API_KEY"] = "sk-ant-owner"
+        import importlib
+        from sargam import server as srv
+        try:
+            importlib.reload(srv)
+        except RuntimeError as exc:
+            assert "ANTHROPIC_API_KEY" in str(exc) and "sk-ant-owner" not in str(exc), exc
+        else:
+            raise AssertionError("served accounts with an owner key in the environment")
+        finally:
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+    print("ok  the server refuses to serve accounts with an owner key in its environment")
+
+
 def test_eviction_bounds_memory_and_preserves_state() -> None:
     """Open stores are capped, and an evicted one comes back identical. If
     eviction lost anything, the cap would be trading correctness for memory."""
@@ -619,6 +651,8 @@ if __name__ == "__main__":
     test_a_forged_cookie_is_refused()
     test_logout_clears_the_session()
     test_accounts_refuse_a_default_secret()
+    test_accounts_refuse_an_owner_key()
+    test_privacy_is_readable_before_signing_in()
     test_eviction_bounds_memory_and_preserves_state()
     test_a_busy_store_is_not_evicted()
     test_a_stored_key_is_reachable_only_by_its_owner()

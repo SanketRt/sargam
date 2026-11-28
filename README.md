@@ -265,6 +265,9 @@ bounds nothing above if the death could have lasted decades.
 58. Offline, a relative date lands only against exactly one named event.
 59. A clash in the writing is shown, and settled only by the person: only
     facts actually in the way can be overruled, and the writing is untouched.
+60. With accounts, the server refuses to start with an owner key in its
+    environment.
+61. The privacy page is readable signed out, whole, and escapes its contact.
 
 ## What a memoir costs
 
@@ -338,6 +341,8 @@ the session is a signed cookie carrying nothing but an opaque account id.
 | `SARGAM_SINGLE` | run as one local user with no accounts |
 | `SARGAM_MAX_OPEN` | how many stores stay loaded (default 24) |
 | `SARGAM_IDLE_SECONDS` | close a store after this long unused (default 900) |
+| `SARGAM_CONTACT` | an email address shown on `/privacy` for questions (default none) |
+| `ANTHROPIC_API_KEY` | **must not be set** when serving accounts: every account without its own key would use it. The server refuses to start. |
 
 The redirect URI registered with Google must be the **public** one, prefix
 included -- `SARGAM_PUBLIC_URL + SARGAM_BASE_PATH + /auth/callback`. The
@@ -511,6 +516,14 @@ separate databases on purpose, so both are removed explicitly, and the open
 store is closed first — unlinking files the process still holds is how an
 account ends up half gone. It asks for a typed confirmation phrase in the
 request body rather than inferring intent from the HTTP method.
+
+**`/privacy`** says what is kept, where it lives, what leaves the server, and
+how to take it back, readable before signing in. Every statement on it is
+something the code guarantees -- including that nothing written leaves the
+server without the person's own key, which is why the server refuses to start
+with an Anthropic key in its environment. It promises nothing about how the
+operator behaves; that is the operator's to add. It says plainly that there
+are no backups yet.
 
 Compiles and credential checks are rate limited per account. That is not a
 security boundary — a signed-in account is already identified — but one

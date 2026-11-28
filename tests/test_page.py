@@ -105,6 +105,20 @@ def test_the_page_is_structurally_sound() -> None:
     print("ok  tags balance and every scripted element exists")
 
 
+def test_the_privacy_page_is_whole() -> None:
+    page = api.privacy_page("/sargam", 'me@example.org"><script>x</script>')
+    for tag in ("html", "head", "body", "header", "main", "style", "script"):
+        o = len(re.findall(rf"<{tag}(?=[\s>])", page))
+        c = len(re.findall(rf"</{tag}>", page))
+        assert o == c, f"<{tag}>: {o} open, {c} close"
+    assert not re.search(r"\{(base|updated|contact)\}", page), "a template field was left unfilled"
+    assert 'href="/sargam/"' in page, "the way back ignores the path prefix"
+    assert "<script>x</script>" not in page, "the contact address was not escaped"
+    assert "There are no backups yet" in page
+    assert "Write to" not in api.privacy_page(""), "a contact line with no contact"
+    print("ok  the privacy page is whole, prefixed, and escapes what it is given")
+
+
 def test_every_handler_the_page_calls_is_routed() -> None:
     """An onclick naming an endpoint the server does not serve is a button
     that silently does nothing."""
@@ -122,5 +136,6 @@ if __name__ == "__main__":
     test_the_script_parses()
     test_sign_in_errors_are_reported_in_both_auth_states()
     test_the_page_is_structurally_sound()
+    test_the_privacy_page_is_whole()
     test_every_handler_the_page_calls_is_routed()
     print("\nall page properties hold")

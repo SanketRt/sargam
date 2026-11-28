@@ -17,6 +17,7 @@ Environment:
     SARGAM_DATA      where per-user workspaces live   (default /data/users)
     SARGAM_BASE_PATH public prefix, e.g. /projects/sargam   (default "")
     SARGAM_SINGLE    run as one local user, no accounts     (default off)
+    SARGAM_CONTACT   an email address shown on /privacy     (default none)
 """
 
 from __future__ import annotations
@@ -72,6 +73,26 @@ def _session_secret() -> str:
         "key that changes on restart, or worse a shared default. Set it to a "
         "long random value before serving accounts."
     )
+
+
+def _refuse_owner_key() -> None:
+    """With accounts, a model call is paid for by the account that makes it,
+    with its own key. A key in this process's environment would be picked up
+    by every account that has not added one, spending the owner's credit and
+    sending their writing to a model they were told it would not reach
+    without their own key. Refuse to start rather than strip it quietly:
+    whoever set it meant something, and it should be decided, not ignored."""
+    if SINGLE_USER:
+        return
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        if os.environ.get(k):
+            raise RuntimeError(
+                f"{k} is set, and this server serves accounts. Every account "
+                "without its own key would use it. Unset it; accounts add "
+                "their own keys on the page.")
+
+
+_refuse_owner_key()
 
 
 def auth_configured() -> bool:
@@ -426,6 +447,13 @@ def me(request: Request) -> dict:
 @app.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
     return HTMLResponse(api.page(BASE_PATH))
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy() -> HTMLResponse:
+    # Before sign-in on purpose: what happens to someone's writing is
+    # something they should be able to read before handing any over.
+    return HTMLResponse(api.privacy_page(BASE_PATH, os.environ.get("SARGAM_CONTACT", "")))
 
 
 @app.get("/api/state")

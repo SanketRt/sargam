@@ -342,6 +342,135 @@ def page(base: str = "") -> str:
     return PAGE.replace("<script>", inject + "\n<script>", 1)
 
 
+PRIVACY_UPDATED = "2026-11-29"
+
+
+def privacy_page(base: str = "", contact: str = "") -> str:
+    """What sargam keeps, where, and who can see it -- in the main page's own
+    styles, so it reads as part of the app. Every statement here is something
+    the code guarantees; a promise about how the operator behaves is not, and
+    belongs to whoever runs the site, so the only one made is a contact."""
+    base = (base or "").rstrip("/")
+    head = PAGE[:PAGE.index("</style></head><body>")]
+    head = head.replace("<title>sargam</title>", "<title>sargam privacy</title>")
+    contact_html = (f'<h2>Questions</h2><p>Write to <a href="mailto:{_h(contact)}">'
+                    f'{_h(contact)}</a>.</p>') if contact else ""
+    return head + PRIVACY_CSS + "</style></head><body>" + PRIVACY_BODY.format(
+        base=_h(base), updated=PRIVACY_UPDATED, contact=contact_html)
+
+
+def _h(s: str) -> str:
+    import html
+    return html.escape(s, quote=True)
+
+
+PRIVACY_CSS = """
+main.doc{display:block;max-width:42rem;padding-top:2rem;padding-bottom:4rem}
+.doc h1{font-size:1.6rem;font-weight:600;letter-spacing:-.02em;margin-bottom:.4rem;
+ line-height:1.25}
+.doc .updated{color:var(--faint);font-size:.8rem;margin-bottom:2rem}
+.doc h2{font-size:1rem;font-weight:600;margin:2rem 0 .6rem;letter-spacing:-.01em}
+.doc p,.doc li{color:var(--text-soft);font-size:.95rem;line-height:1.75}
+.doc p{margin-bottom:.8rem}
+.doc ul{padding-left:1.2rem;margin-bottom:.8rem}
+.doc li{margin-bottom:.35rem}
+.doc b{color:var(--text);font-weight:600}
+.doc a{color:var(--text);text-underline-offset:2px}
+.doc .lead{font-size:1.05rem;color:var(--text)}
+"""
+
+PRIVACY_BODY = """
+<svg class="sprite" aria-hidden="true">
+ <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+ <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+ <symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+</svg>
+<header class="site-header"><div class="bar">
+  <a class="wordmark" href="{base}/"><svg class="icon"><use href="#i-arrow-left"/></svg>sargam</a>
+  <span class="spacer"></span>
+  <button class="icon-btn theme-toggle" id="theme" aria-label="Switch theme">
+    <svg class="icon icon-moon"><use href="#i-moon"/></svg>
+    <svg class="icon icon-sun"><use href="#i-sun"/></svg></button>
+</div></header>
+<main class="doc">
+<h1>Your material, and where it goes</h1>
+<p class="updated">Last changed {updated}</p>
+<p class="lead">What you write here is the most personal thing most people will
+ever type into a website. This page says exactly what sargam keeps, where it
+lives, what leaves the server, and how to take it all back.</p>
+
+<h2>What is kept</h2>
+<ul>
+<li><b>Your memories, exactly as you typed them.</b> They are never edited,
+only added to.</li>
+<li><b>What is worked out from them:</b> the events, their dates, the people
+named, and the book itself.</li>
+<li><b>Your answers</b> to the questions sargam asks, so they can be taken back
+later.</li>
+<li><b>Your account:</b> the email address, name and account number Google
+gives sargam when you sign in, and when you signed up and were last here.</li>
+<li><b>Your Anthropic key, if you add one,</b> encrypted with a key that is
+not stored in the database. Only its last four characters can be shown back.</li>
+<li><b>Counts of model use:</b> how many tokens each step used, never the
+text.</li>
+</ul>
+
+<h2>Where it lives</h2>
+<p>On one server, run on Fly.io in Singapore, on a disk attached to it. Each
+person's memoir is a separate database file. No other account can reach yours:
+every request is tied to the signed-in session, and nothing in a request can
+name someone else's files.</p>
+<p>The person who runs this site can read files on that server, as with any
+website that stores what you write.</p>
+<p><b>There are no backups yet.</b> If the disk failed, what is on it would be
+lost. Export a copy from time to time.</p>
+
+<h2>What leaves the server</h2>
+<ul>
+<li><b>Without an Anthropic key, nothing you write leaves the server.</b>
+sargam reads your memories with simple rules of its own instead.</li>
+<li><b>With your own key,</b> your memories and the short summaries of events
+already known are sent to Anthropic's API to be read, and the relevant
+memories are sent again when prose is written and checked. That happens on
+your Anthropic account, under your agreement with Anthropic.</li>
+<li><b>Signing in</b> goes through Google, so Google knows you signed in
+here.</li>
+<li><b>The typeface</b> is loaded from Google Fonts, so your browser contacts
+Google when a page loads.</li>
+</ul>
+<p>There are no adverts, no analytics and no tracking scripts.</p>
+
+<h2>Cookies and your browser</h2>
+<p>One cookie keeps you signed in for up to thirty days, sent only to sargam's
+own pages. Your browser also remembers your choice of light or dark theme and
+of Read or Review view.</p>
+
+<h2>Logs</h2>
+<p>The server records each request's time, address and page, as web servers
+do. Not what you wrote: that is never in a page address.</p>
+
+<h2>Taking it back</h2>
+<ul>
+<li><b>Export</b> gives you a zip of everything: your memories as plain text,
+one file each, the book, and the worked-out data.</li>
+<li><b>Delete account</b> removes your account and every file of your memoir
+at once. It cannot be undone. Log lines already written are not part of it.</li>
+<li><b>Remove key</b> deletes your Anthropic key from sargam.</li>
+</ul>
+{contact}
+</main>
+<script>
+(function(){{
+ var root=document.documentElement, t=document.getElementById('theme');
+ t.addEventListener('click',function(){{
+  var n=root.getAttribute('data-theme')==='dark'?'light':'dark';
+  root.setAttribute('data-theme',n);
+  try{{localStorage.setItem('theme',n);}}catch(e){{}}
+ }});
+}})();
+</script></body></html>"""
+
+
 # Visual language taken from the site this is proxied from: Inter, a strictly
 # neutral palette, 14px radii, a translucent sticky header. It reads as part of
 # that site rather than an app bolted onto it.
@@ -641,6 +770,8 @@ textarea#capture:disabled{opacity:.6}
 .signin h3{font-size:1.15rem;font-weight:600;margin-bottom:.6rem;letter-spacing:-.01em}
 .signin p{color:var(--muted);font-size:.9rem;margin-bottom:1.4rem;line-height:1.7}
 .err{color:var(--bad);font-size:.82rem;margin-bottom:1rem}
+.signin .fine{margin:1.2rem 0 0;font-size:.8rem}
+.signin .fine a{color:var(--muted);text-underline-offset:2px}
 #who{font-size:.8rem;color:var(--muted)}
 #toast{position:fixed;left:50%;transform:translateX(-50%) translateY(.5rem);
  bottom:calc(1.25rem + env(safe-area-inset-bottom,0px));background:var(--text);
@@ -796,7 +927,8 @@ function signedOut(msg){
    between visits. It stays yours, and you can export or delete all of it at
    any time.</p>
    ${msg?`<p class="err">${esc(msg)}</p>`:''}
-   <a class="btn btn-solid" href="${BASE}/auth/login">Continue with Google</a></div>`;
+   <a class="btn btn-solid" href="${BASE}/auth/login">Continue with Google</a>
+   <p class="fine"><a href="${BASE}/privacy">What is kept, and where</a></p></div>`;
 }
 
 function keyBar(){
@@ -1099,6 +1231,7 @@ function accountBar(){
  return `<div class="keybar" style="margin-top:1.25rem;margin-bottom:0">
    <span class="note" style="flex-basis:auto;flex:1;margin:0">Your material is
    yours. Take a copy whenever you like, or remove all of it.</span>
+   <a class="btn btn-sm" href="${BASE}/privacy">Privacy</a>
    <a class="btn btn-sm" href="${BASE}/api/export">Export</a>
    <button class="btn btn-sm" onclick="deleteAccount()">Delete account</button>
  </div>`;
