@@ -98,33 +98,167 @@ def place_typed(store, event_id: str, text: str) -> tuple[bool, str]:
     return True, "placed"
 
 
+def _admits_without(store, rows, x: int, y: int, lo: float, hi: float) -> bool:
+    """Would x - y in [lo, hi] fit if the live constraints `rows` were gone?
+    Worked on a copy: the real network is untouched. Costs a full rebuild, so
+    callers ask about a handful of candidates, never the whole network."""
+    import copy
+    from .store import _dec
+    rows = rows if isinstance(rows, (list, tuple)) else [rows]
+    tl = copy.deepcopy(store.tl)
+    for row in rows:
+        key = (row["x_point"], row["y_point"], _dec(row["lo_days"]), _dec(row["hi_days"]))
+        c = next((k for k in tl.constraints if (k.x, k.y, k.lo, k.hi) == key), None)
+        if c is None:
+            return False
+        tl.constraints.remove(c)
+    tl.rebuild()
+    return tl._admits(x, y, lo, hi)
+
+
+def _rejected(row) -> tuple[int, int, float, float]:
+    from .store import _dec
+    return row["x_point"], row["y_point"], _dec(row["lo_days"]), _dec(row["hi_days"])
+
+
 def blocking(store, answers: list[dict]) -> list[dict]:
     """Of `answers`, the ones that each alone stand in the way of the
     assertion the store last rejected: drop that one answer and it would fit.
     Offering only these keeps "take one back" from listing answers that are
     fine. If no single answer is to blame, all of them are offered."""
-    import copy
-    from .store import _dec
-    rej = store.db.execute("SELECT x_point, y_point, lo_days, hi_days FROM conflicts "
-                           "ORDER BY id DESC LIMIT 1").fetchone()
+    rej = store.db.execute("SELECT * FROM conflicts ORDER BY id DESC LIMIT 1").fetchone()
     if rej is None or not answers:
         return answers
-    x, y, lo, hi = rej["x_point"], rej["y_point"], _dec(rej["lo_days"]), _dec(rej["hi_days"])
     rows = {r["id"]: r for r in store.db.execute(
-        f"SELECT id, x_point, y_point, lo_days, hi_days FROM constraints "
-        f"WHERE id IN ({','.join('?' * len(answers))})", [a["id"] for a in answers])}
-    out = []
-    for a in answers:
-        r = rows[a["id"]]
-        key = (r["x_point"], r["y_point"], _dec(r["lo_days"]), _dec(r["hi_days"]))
-        tl = copy.deepcopy(store.tl)
-        c = next((k for k in tl.constraints if (k.x, k.y, k.lo, k.hi) == key), None)
-        if c is None:
-            continue
-        tl.retract(c)
-        if tl._admits(x, y, lo, hi):
-            out.append(a)
+        f"SELECT * FROM constraints WHERE id IN ({','.join('?' * len(answers))})",
+        [a["id"] for a in answers])}
+    out = [a for a in answers if _admits_without(store, rows[a["id"]], *_rejected(rej))]
     return out or answers
+
+
+# ------------------------------------------------------- clashes in the writing
+
+def _events_of(store, points) -> list[str]:
+    own = store.tl._point_owner
+    return list(dict.fromkeys(own[p][0] for p in points if p in own))
+
+
+def describe(store, x: int, y: int, lo: float, hi: float) -> str:
+    """One fact in words: "“the wedding” in 1986", "“the move” 1-3 years
+    after “the wedding”"."""
+    from .timeline import as_date
+    own, evs = store.tl._point_owner, store.tl.events
+    name = lambda p: f"\u201c{evs[own[p][0]].summary}\u201d" if p in own and own[p][0] in evs else "an event"
+    if y == 0:
+        a, b = as_date(lo).year, as_date(hi).year
+        return f"{name(x)} in {a}" if a == b else f"{name(x)} between {a} and {b}"
+    if lo < 0 < hi:
+        return f"{name(x)} around the same time as {name(y)}"
+    if hi == INF or hi > 200 * YEAR:
+        return f"{name(x)} after {name(y)}"
+    unit, size = ("month", 30.44) if hi < YEAR else ("year", YEAR)
+    a, b = max(0, round(lo / size)), round(hi / size)
+    span = f"about {round((lo + hi) / 2 / size)}" if a == b or a == 0 and b <= 1 else f"{a}-{b}"
+    plural = "" if span.endswith(" 1") else "s"
+    return f"{name(x)} {span} {unit}{plural} after {name(y)}"
+
+
+def clash(store) -> dict | None:
+    """The newest open contradiction that came from the person's writing, as
+    they would describe it: what they wrote, and which event it was about.
+    Contradictions from answers are left to the question card."""
+    for r in store.conflicts():
+        if not r["source"]:
+            continue
+        evs = [e for e in _events_of(store, (r["x_point"], r["y_point"]))
+               if e in store.tl.events]
+        if not evs:
+            continue
+        n = sum(1 for k in store.conflicts() if k["source"])
+        return {"id": r["id"], "wrote": store.fragment(r["source"]) or "",
+                "fact": describe(store, *_rejected(r)),
+                "about": [store.tl.events[e].summary for e in evs], "open": n}
+    return None
+
+
+def clash_blockers(store, conflict_id: int, limit: int = 40) -> list[dict]:
+    """The live facts that each alone keep a rejected one out, described by
+    where they came from. Candidates are facts on the clashing events and on
+    events one step away from them; the date origin is not a step, or every
+    stated year would be a neighbour of every other."""
+    rej = store.db.execute("SELECT * FROM conflicts WHERE id = ?",
+                           (conflict_id,)).fetchone()
+    if rej is None:
+        return []
+    own = store.tl._point_owner
+    rows = store.db.execute(
+        "SELECT c.*, q.event_id AS q_event, q.options, q.answer FROM constraints c "
+        "LEFT JOIN questions q ON q.id = c.question_id "
+        "WHERE c.retracted = 0 AND (c.source IS NOT NULL OR c.question_id IS NOT NULL) "
+        "ORDER BY c.id").fetchall()
+    evs = lambda r: {own[p][0] for p in (r["x_point"], r["y_point"]) if p in own}
+    near = set(_events_of(store, (rej["x_point"], rej["y_point"])))
+    for r in rows:
+        if evs(r) & near:
+            near |= evs(r)
+    # One stated fact can be several rows -- a year bounds an event's start
+    # and its end -- and removing half of it proves nothing. Rows from the
+    # same source, with the same note, on the same events are one fact.
+    facts: dict[tuple, list] = {}
+    for r in rows:
+        if evs(r) & near:
+            k = (r["source"], r["question_id"], r["note"], frozenset(evs(r)))
+            facts.setdefault(k, []).append(r)
+    out = []
+    for group in list(facts.values())[:limit]:
+        if not _admits_without(store, group, *_rejected(rej)):
+            continue
+        r = group[0]
+        about = [store.tl.events[e].summary for e in evs(r) if e in store.tl.events]
+        from .store import _dec
+        # The tightest row of the fact says it best: for a stated year, the
+        # start's bounds, not the end's.
+        fact = describe(store, r["x_point"], r["y_point"], _dec(r["lo_days"]), _dec(r["hi_days"]))
+        ids = [g["id"] for g in group]
+        if r["question_id"]:
+            label = next((a["label"] for a in store.user_answers({r["q_event"]})
+                          if a["id"] == r["id"]), "")
+            out.append({"id": ids[0], "ids": ids, "from": "answer", "text": label,
+                        "fact": fact, "about": about})
+        else:
+            out.append({"id": ids[0], "ids": ids, "from": "writing",
+                        "text": store.fragment(r["source"]) or "", "fact": fact,
+                        "about": about})
+    return out
+
+
+def resolve_clash(store, conflict_id: int, overrule: int | None = None) -> tuple[bool, str]:
+    """Settle a contradiction. Without `overrule`, what was there stands and
+    the new fact is set aside. With it, that one fact is retracted -- the
+    writing it came from is untouched -- and the new fact lands in its place."""
+    rej = store.db.execute("SELECT * FROM conflicts WHERE id = ? AND resolution IS NULL",
+                           (conflict_id,)).fetchone()
+    if rej is None:
+        return False, "already settled"
+    if overrule is None:
+        store.resolve_conflict(conflict_id, "kept")
+        return True, "kept what was there"
+    fact = next((b for b in clash_blockers(store, conflict_id) if b["id"] == overrule), None)
+    if fact is None:
+        return False, "that is not what it clashes with"
+    eid = None
+    for i in fact["ids"]:
+        eid = store.retract_constraint(i, f"overruled by conflict {conflict_id}") or eid
+    x, y, lo, hi = _rejected(rej)
+    ok, _ = store.assert_constraint(x, y, lo, hi, provenance=rej["provenance"],
+                                    source=rej["source"] or "", note=rej["note"] or "")
+    store.resolve_conflict(conflict_id, "dropped" if ok else "kept")
+    if ok:
+        store.mark_dirty(set(_events_of(store, (x, y))) | ({eid} if eid else set()))
+        return True, "changed"
+    # Unreachable while blockers are tested on an exact copy, but if it ever
+    # happens the new attempt is itself a conflict row, shown next.
+    return False, "something else still contradicts it"
 
 
 def apply_placement(store, q, choice: int,

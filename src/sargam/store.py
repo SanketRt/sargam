@@ -402,18 +402,32 @@ class Store:
             "WHERE c.id = ? AND c.retracted = 0", (constraint_id,)).fetchone()
         if r is None:
             return None
-        self.db.execute("UPDATE constraints SET retracted = 1 WHERE id = ?",
-                        (constraint_id,))
         # A typed answer also settled the event; without it the event is open
         # to questions again.
         if (r["note"] or "").startswith("user typed"):
             self.db.execute("DELETE FROM skips WHERE event_id = ? AND kind = 'settled'",
                             (r["event_id"],))
-        self.db.commit()
-        # The rest were proved consistent together, so a replay is safe. The
-        # solver snapshot's fingerprint no longer matches and is not used.
-        self.reload()
+        self.retract_constraint(constraint_id)
         return r["event_id"]
+
+    def retract_constraint(self, constraint_id: int, why: str = "") -> str | None:
+        """Retire one live constraint and replay the rest, which were proved
+        consistent together, so the replay is safe. The fragment it came from
+        is untouched, and re-extraction only revisits fragments that produced
+        no events, so it does not come back. Returns an event it was on."""
+        r = self.db.execute("SELECT x_point, y_point FROM constraints "
+                            "WHERE id = ? AND retracted = 0", (constraint_id,)).fetchone()
+        if r is None:
+            return None
+        self.db.execute(
+            "UPDATE constraints SET retracted = 1, "
+            "note = CASE WHEN ? = '' THEN note ELSE COALESCE(note || '; ', '') || ? END "
+            "WHERE id = ?", (why, why, constraint_id))
+        self.db.commit()
+        # The solver snapshot's fingerprint no longer matches and is not used.
+        self.reload()
+        own = self.tl._point_owner
+        return next((own[p][0] for p in (r["x_point"], r["y_point"]) if p in own), None)
 
     # ------------------------------------------------------------- questions
 

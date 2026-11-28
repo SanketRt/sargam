@@ -120,6 +120,7 @@ def snapshot(ctx: Ctx) -> dict:
         "progress": progress(st, events, paras, pending),
         "usage": usage(st),
         "conflicts": [dict(r) for r in st.conflicts()],
+        "clash": A.clash(st),
         "counts": G.report(st)["counts"],
     }
 
@@ -230,6 +231,27 @@ def unskip(ctx: Ctx, body: dict) -> dict:
     return {"ok": True, "message": "skipped questions are back"}
 
 
+def clash_detail(ctx: Ctx, body: dict) -> dict:
+    """What a contradiction in the writing clashes with. On request rather
+    than in every snapshot: each candidate costs a rebuild of the network."""
+    try:
+        cid = int(body.get("conflict_id"))
+    except (TypeError, ValueError):
+        return {"ok": False, "message": "no such contradiction"}
+    return {"ok": True, "blockers": A.clash_blockers(ctx.store, cid)}
+
+
+def settle_clash(ctx: Ctx, body: dict) -> dict:
+    try:
+        cid = int(body.get("conflict_id"))
+        over = body.get("overrule")
+        over = None if over is None else int(over)
+    except (TypeError, ValueError):
+        return {"ok": False, "message": "no such contradiction"}
+    ok, msg = A.resolve_clash(ctx.store, cid, over)
+    return {"ok": ok, "message": msg}
+
+
 def bind_entity(ctx: Ctx, body: dict) -> dict:
     E.answer_entity(ctx.store, body["unresolved_id"], body.get("entity_id"),
                     body.get("new_name"))
@@ -300,7 +322,8 @@ def capture(ctx: Ctx, body: dict) -> dict:
 ROUTES = {"/api/answer": answer, "/api/entity": bind_entity,
           "/api/freeze": set_frozen, "/api/compile": compile_now,
           "/api/add": capture, "/api/place": place, "/api/skip": skip,
-          "/api/unskip": unskip, "/api/retract": retract}
+          "/api/unskip": unskip, "/api/retract": retract,
+          "/api/clash": clash_detail, "/api/settle": settle_clash}
 
 
 # ---------------------------------------------------------------------- page
@@ -452,6 +475,12 @@ details.ev-d>summary.ev::before{display:none}
  border-radius:var(--radius-sm);padding:.65rem .8rem;margin-bottom:.9rem;font-size:.82rem}
 .clash p{margin:0 0 .35rem;color:var(--text-soft);line-height:1.5}
 .clash .answers{margin:0}
+.clash-card{border-color:var(--warn)}
+.clash-card .src{margin:0 0 .8rem}
+.blockers li{align-items:center;padding:.5rem 0;border-top:1px solid var(--border)}
+.blockers b{font-weight:500;color:var(--text-soft)}
+.blockers small{color:var(--faint)}
+.blockers .btn{white-space:nowrap;flex:none}
 .ev-d .answers{border-left:2px solid var(--border);padding-left:.7rem;margin-left:.15rem}
 
 .para{border:1px solid var(--border);border-radius:var(--radius-sm);
@@ -677,6 +706,7 @@ textarea#capture:disabled{opacity:.6}
       <div class="prompts" id="prompts"></div>
     </section>
     <div id="keybar"></div>
+    <div id="clash"></div>
     <div id="question"></div>
     <section class="card">
       <div class="section-head"><svg class="icon"><use href="#i-book-open"/></svg><h2>Manuscript</h2>
@@ -799,7 +829,7 @@ function draw(){
  document.getElementById('who').innerHTML=(ME&&ME.signed_in&&!ME.single_user)
   ?`${esc(ME.email||ME.name||'')} &nbsp;<a href="${BASE}/auth/logout">Sign out</a>`:'';
  drawWelcome(); drawPrompts();
- drawProgress(); drawTimeline(); drawUsage(); drawQuestion(); drawManuscript();
+ drawProgress(); drawTimeline(); drawUsage(); drawClash(); drawQuestion(); drawManuscript();
  document.getElementById('keybar').innerHTML=keyBar();
  document.getElementById('account').innerHTML=accountBar();
 }
@@ -936,6 +966,33 @@ function emptyManuscript(){
    <div class="reading">`+EXAMPLE.map(([t,p],i)=>`<section class="chapter">
    <h3>Chapter ${i+1} <small>${t}</small></h3><p>${p}</p></section>`).join('')+`</div></div>`;
 }
+
+function drawClash(){
+ const c=S.clash, el=document.getElementById('clash');
+ if(!c){el.innerHTML='';return;}
+ el.innerHTML=`<div class="q clash-card"><div class="q-head"><span>Doesn&rsquo;t add up</span>
+   <span>${plural(c.open,'thing')} to settle</span></div>
+  <p class="prompt">You wrote that ${esc(c.fact)}, but that does not fit with what is already known.</p>
+  <div class="src">${esc(c.wrote)}</div>
+  <div id="blockers"><button class="btn btn-sm" onclick="showBlockers(${Number(c.id)})">Show what it clashes with</button></div>
+  <div class="q-foot"><span class="why">Nothing you wrote is changed either way.</span>
+   <button class="link" onclick="settle(${Number(c.id)},null)">Keep what was there</button></div></div>`;
+}
+async function showBlockers(id){
+ const el=document.getElementById('blockers');
+ el.innerHTML='<p class="empty">Working it out&hellip;</p>';
+ const r=await post('/api/clash',{conflict_id:id});
+ if(!r.ok||!r.blockers.length){
+  el.innerHTML='<p class="empty">No single earlier fact is to blame; several together are.</p>';return;}
+ el.innerHTML=`<p class="why">Each of these alone is in the way. If one is wrong, the new one takes its place.</p>
+  <ul class="answers blockers">`+r.blockers.map(b=>`<li><span><b>${esc(b.fact)}</b><br>
+   <small>${b.from==='answer'?'You answered: '+esc(b.text)
+     :b.text===S.clash.wrote?'From the same memory':'You wrote: '+esc(b.text)}</small></span>
+   <button class="btn btn-sm" onclick="settle(${id},${Number(b.id)})">This is wrong</button></li>`).join('')+`</ul>`;
+}
+async function settle(id,over){
+ const r=await post('/api/settle',{conflict_id:id,overrule:over});
+ toast(r.message);await load(true);}
 
 let CLASH=null;   // {event_id, answers}: the last answer that did not fit
 function answerList(answers){

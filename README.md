@@ -263,6 +263,8 @@ bounds nothing above if the death could have lasted decades.
 57. A wrong answer can be taken back, offering only the ones in the way, and
     nothing the person wrote can be.
 58. Offline, a relative date lands only against exactly one named event.
+59. A clash in the writing is shown, and settled only by the person: only
+    facts actually in the way can be overruled, and the writing is untouched.
 
 ## What a memoir costs
 
@@ -443,6 +445,18 @@ copy of the network -- so a mis-click years earlier is one click to undo.
 Taking back marks the constraint retracted and replays the rest, which were
 consistent together. Only answers can be taken back: what the person wrote is
 changed by writing, since the fragment log is append-only.
+
+**Doesn't add up:** when something written contradicts what is already
+known -- "we married in 1986; two years later, in 1984, we moved" -- the page
+shows the fact in words and the memory it came from. *Show what it clashes
+with* lists the earlier facts that each alone stand in the way, whether
+written or answered; a stated year is one fact even though it bounds both
+ends of its event. *This is wrong* retracts that fact and lands the new one;
+*Keep what was there* sets the new one aside. The writing itself is never
+changed, and re-extraction only revisits fragments that produced no events,
+so a retracted fact does not come back. Finding the blockers rebuilds the
+network once per candidate, so it runs when asked rather than on every
+page load.
 
 **Manuscript:** *Read* shows chapters as the manuscript on disk has them,
 with removed sentences left out. *Review* shows the grounding marks, sources

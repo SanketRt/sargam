@@ -745,6 +745,43 @@ def test_a_relative_date_lands_only_against_one_named_event() -> None:
     print("ok  a relative date lands only against exactly one named event")
 
 
+def test_a_clash_in_the_writing_is_settled_by_the_person() -> None:
+    from sargam import api
+    with tmp() as t:
+        ctx = api.Ctx(t.st, t.dir / "manuscript")
+        text = "We got married in 1986. Two years later, in 1984, we moved to Pune."
+        api.capture(ctx, {"text": text})
+        c = api.snapshot(ctx)["clash"]
+        assert c and c["wrote"] == text, c
+        assert "about 2 years after" in c["fact"], c["fact"]
+
+        blockers = api.clash_detail(ctx, {"conflict_id": c["id"]})["blockers"]
+        facts = sorted(b["fact"] for b in blockers)
+        assert len(facts) == 2 and facts[0].endswith("in 1984") \
+            and facts[1].endswith("in 1986"), facts
+        moved = next(b for b in blockers if b["fact"].endswith("in 1984"))
+        assert not api.settle_clash(ctx, {"conflict_id": c["id"], "overrule": 1})["ok"], \
+            "overruled something the clash does not involve"
+        assert api.settle_clash(ctx, {"conflict_id": c["id"], "overrule": moved["id"]})["ok"]
+
+        t.st.close()
+        t.st = S.Store(t.dir / "store.db")
+        ctx = api.Ctx(t.st, t.dir / "manuscript")
+        snap = api.snapshot(ctx)
+        assert snap["clash"] is None
+        when = {e["summary"]: e["year"] for e in snap["events"]}
+        assert when["Two years later in 1984 we moved"] == "1987-1989", when
+        assert [r["body"] for r in t.st.fragments()] == [text], "the writing was edited"
+
+        api.capture(ctx, {"text": "Arjun was born in 1989. Two years later, in 1985, the flood came."})
+        c = api.snapshot(ctx)["clash"]
+        assert c and "1985" in c["fact"] or "flood" in c["fact"], c
+        r = api.settle_clash(ctx, {"conflict_id": c["id"]})
+        assert r["ok"], r
+        assert api.snapshot(ctx)["clash"] is None, "keeping what was there left the card up"
+    print("ok  a clash in the writing is shown, and settled only by the person")
+
+
 if __name__ == "__main__":
     test_reload_is_the_same_network()
     test_old_database_migrates()
@@ -770,4 +807,5 @@ if __name__ == "__main__":
     test_the_year_is_asked_only_where_ordering_cannot_place()
     test_a_wrong_answer_can_be_taken_back()
     test_a_relative_date_lands_only_against_one_named_event()
+    test_a_clash_in_the_writing_is_settled_by_the_person()
     print("\nall pipeline properties hold")
