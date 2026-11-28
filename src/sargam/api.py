@@ -807,7 +807,7 @@ body.out main>div,body.out #recompile{display:none}
 
 <header class="site-header">
   <div class="bar">
-    <a class="wordmark" href="/projects.html"><svg class="icon"><use href="#i-arrow-left"/></svg>sargam</a>
+    <a class="wordmark" href="/tools"><svg class="icon"><use href="#i-arrow-left"/></svg>sargam</a>
     <span class="stat" id="stats"></span>
     <span class="spacer"></span>
     <span id="who"></span>
