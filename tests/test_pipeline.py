@@ -745,6 +745,20 @@ def test_a_relative_date_lands_only_against_one_named_event() -> None:
     print("ok  a relative date lands only against exactly one named event")
 
 
+def test_detail_joins_the_event_it_describes() -> None:
+    X = extract.offline_extract
+    n = lambda body: len(X(body, {})["events"])
+    assert n("We got married in 1986. Meera wore her mother's green sari "
+             "and it rained all afternoon.") == 1, "a detail became an event"
+    assert n("We started the press in 1991. We rented a garage in Kasba Peth.") == 1
+    assert n("We got married in 1986. We moved to Pune.") == 2, \
+        "a thing that happens on a day was folded away"
+    assert n("I was born in 1962. I passed my matriculation with good marks.") == 2
+    assert n("We got married in 1986. Two years later we bought a scooter.") == 2, \
+        "a sentence that says when was folded away"
+    print("ok  a detail joins the event it describes, a new happening does not")
+
+
 def test_a_clash_in_the_writing_is_settled_by_the_person() -> None:
     from sargam import api
     with tmp() as t:
@@ -807,5 +821,6 @@ if __name__ == "__main__":
     test_the_year_is_asked_only_where_ordering_cannot_place()
     test_a_wrong_answer_can_be_taken_back()
     test_a_relative_date_lands_only_against_one_named_event()
+    test_detail_joins_the_event_it_describes()
     test_a_clash_in_the_writing_is_settled_by_the_person()
     print("\nall pipeline properties hold")

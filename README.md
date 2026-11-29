@@ -176,7 +176,9 @@ It handles a quantity before or after a named event, "the year after", "when
 I was twelve" or "when Arjun was four" (counted from that birth), and a
 sentence opening "Before the mill". A sentence opening on a pronoun ("She
 worked at the library") is folded into the event before it rather than made
-an event of its own. Producing a confidently wrong date would be exactly the
+an event of its own, and so is one that says nothing about time and has no
+verb of a thing that happens on a day: "Meera wore her mother's sari" is
+part of the wedding, "We moved to Pune" is not. Producing a confidently wrong date would be exactly the
 fabrication the rest of the design is built to prevent.
 
 A `moment` -- a birth, a death, a wedding, a move -- ends within a month of
@@ -312,16 +314,17 @@ Offline, on lata:
 
 | | questions about real events | placed | wrong dates | pairs ordered right / unknown |
 |---|---|---|---|---|
-| extracted only | -- | 14 of 21 | 0 | 116 / 92 |
-| remembers | 12, 7 of them typed | 21 of 21 | 0 | 164 / 44 |
-| orders | 28 | 14 of 21 | 0 | 202 / 6 |
+| extracted only | -- | 14 of 21 | 0 | 122 / 86 |
+| remembers | 10, 7 of them typed | 21 of 21 | 0 | 176 / 32 |
+| orders | 26 | 14 of 21 | 0 | 202 / 6 |
 
 Ordering answers alone place nothing new here: they can only squeeze an event
 between dated anchors, and lata's are years apart. So the question picker asks
 for the year outright when that is the case (`placement.ordering_width`), or
 when nothing is left to compare against, and falls back to orderings once the
-person says they do not know it. The 15 further questions in each run are
-about asides the offline extractor still makes into events.
+person says they do not know it. The 2 further questions in each run are
+about asides the offline extractor still makes into events ("There was a
+teacher at school"); folding detail into its event took that from 15.
 
 ## Hosting
 

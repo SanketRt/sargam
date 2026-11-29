@@ -284,12 +284,29 @@ _LEADING = re.compile(r"^(before|after)\s+([^,.;]+)", re.I)
 _AGE = re.compile(r"\b(?i:when)\s+(I|[A-Z][\w']+)\s+was\s+(about\s+|around\s+)?"
                   + _NUM + r"(?:\s+or\s+" + _NUM + r")?\b")
 # Verbs of things that happen on a day rather than over years.
-_MOMENT = re.compile(r"\b(born|died|passed\s+away|married|moved|met|left|retired|"
+_MOMENT = re.compile(r"\b(born|died|passed|married|moved|met|left|retired|"
                      r"handed|graduated|arrived)\b", re.I)
 # A sentence opening on one of these continues the one before it -- "She
 # worked at the library" is about Meera, not a new thing that happened.
 _CONTINUES = re.compile(r"^(?:he|she|it|they|this|that|there|i\s+don't|"
                         r"i\s+do\s+not|i\s+remember)\b", re.I)
+# Time said loosely, with nothing to measure it from.
+_VAGUE = re.compile(r"\b(?:later|earlier|afterwards?|before then|back then|"
+                    r"that year|the year after|a while (?:later|before))\b", re.I)
+
+
+def _says_when(sent: str) -> bool:
+    """Whether the sentence says anything at all about time."""
+    return any(r.search(sent) for r in (_ISO, _MON_YEAR, _YEAR, _REL, _REL_REF,
+                                         _YEAR_AFTER, _LEADING, _AGE, _VAGUE))
+
+
+def _elaborates(sent: str) -> bool:
+    """A sentence that tells more about the event before it rather than a new
+    one: it says nothing about time and has no verb of a thing that happens
+    on a day. "Meera wore her mother's sari" is the wedding; "We moved to
+    Pune" is not."""
+    return not _says_when(sent) and not _MOMENT.search(sent)
 
 
 def _qty(word: str) -> float:
@@ -345,7 +362,7 @@ def offline_extract(body: str, known_events: dict[str, str]) -> dict:
         n_unresolved_before = len(unresolved)
         words = re.findall(r"[\w']+", sent)
         dated = bool(_ISO.search(sent) or _MON_YEAR.search(sent) or _YEAR.search(sent))
-        if tmp and not dated and _CONTINUES.match(sent):
+        if tmp and not dated and (_CONTINUES.match(sent) or _elaborates(sent)):
             # Part of the previous event; anything it says about time still
             # applies to that event.
             _relative(sent, tmp, catalogue, constraints)
@@ -411,9 +428,7 @@ def offline_extract(body: str, known_events: dict[str, str]) -> dict:
             # Only when the sentence contributed nothing above: a phrase that
             # already went to the queue verbatim should not also be logged as
             # a bare "later".
-            hits = re.findall(r"\b(?:later|earlier|afterwards?|before then|"
-                              r"back then|that year|the year after|"
-                              r"a while (?:later|before))\b", sent, re.I)
+            hits = _VAGUE.findall(sent)
             unresolved.extend(hits or [])
 
     return {"events": events, "constraints": constraints,

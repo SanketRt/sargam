@@ -166,7 +166,8 @@ cuts a statement in half -- and only on stores old enough to lack that table.
 
 ## State
 
-Local tool is complete and usable. Hosting is partway:
+Local tool is complete and usable. Hosted at sanketr.com/sargam (Fly app
+`sargam`, proxied by the site's Netlify `_redirects`), invited testers only:
 
 - done: per-request API keys, per-user workspaces, FastAPI transport,
   Google sign-in, LRU + idle eviction, solver snapshot, sealed bring-your-own-
@@ -175,8 +176,11 @@ Local tool is complete and usable. Hosting is partway:
   fly.toml, all verified by building and running the image locally
 - done: export, account deletion and per-account rate limits
 - done: `/privacy`, readable signed out
-- next: `fly deploy` (blocked on Fly billing), Google OAuth credentials, and
-  the reverse-proxy line on the host site
+- done: deployed; Google OAuth credentials; the reverse-proxy line
+- next: first sign-in end to end, then testers via `SARGAM_ALLOWED_EMAILS`.
+  Testers have no key yet, so the offline extractor is what they see
+- deferred until there is money for API calls: real-model runs of
+  `bench/cost.py` and `bench/quality.py`, and pricing
 - deferred: subscriptions on the owner's key (needs per-user spend caps and a
   read of Anthropic's commercial terms before any money changes hands)
 
