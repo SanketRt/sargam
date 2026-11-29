@@ -177,7 +177,8 @@ Local tool is complete and usable. Hosted at sanketr.com/sargam (Fly app
 - done: export, account deletion and per-account rate limits
 - done: `/privacy`, readable signed out
 - done: deployed; Google OAuth credentials; the reverse-proxy line
-- next: first sign-in end to end, then testers via `SARGAM_ALLOWED_EMAILS`.
+- done: Google sign-in verified end to end on the live site
+- next: testers via `SARGAM_ALLOWED_EMAILS`.
   Testers have no key yet, so the offline extractor is what they see
 - deferred until there is money for API calls: real-model runs of
   `bench/cost.py` and `bench/quality.py`, and pricing
